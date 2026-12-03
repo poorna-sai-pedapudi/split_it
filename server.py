@@ -17,7 +17,7 @@ Render deploy:
 import os
 import json
 import base64
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
 try:
@@ -292,4 +292,13 @@ if __name__ == "__main__":
 
     print(f"  🚀 http://localhost:{PORT}  (binding {HOST}:{PORT})")
     print("  Ctrl+C to stop\n")
-    HTTPServer((HOST, PORT), Handler).serve_forever()
+    # Threaded server with daemon threads: an idle browser connection can't
+    # block the main thread, so Ctrl+C is handled promptly on Windows.
+    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    httpd.daemon_threads = True
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  Shutting down...")
+    finally:
+        httpd.server_close()

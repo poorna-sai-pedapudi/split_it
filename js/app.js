@@ -945,14 +945,240 @@ function addManualItem() {
   renderItems();
 }
 
+
+// ── Balance Protocol ───────────────────────────────────────────
+
+function renderBalanceProtocol(result) {
+
+  if (!items.length && !storeInfo.total) {
+    return '';
+  }
+
+  const {
+    grandTotalCents,
+    allocatedCents,
+    differenceCents,
+    unassignedItems,
+    isBalanced
+  } = result;
+
+  // The backend currently returns zero for unknown totals.
+  const hasReceiptTotal =
+    Number.isFinite(storeInfo.total) &&
+    storeInfo.total > 0;
+
+  const receiptTotalCents = hasReceiptTotal
+    ? toCents(storeInfo.total)
+    : null;
+
+  const receiptValidation = hasReceiptTotal
+    ? validateReceipt(
+        receiptTotalCents,
+        grandTotalCents
+      )
+    : null;
+
+  const receiptBalanced =
+    receiptValidation?.isBalanced === true;
+
+  const allocationBalanced =
+    isBalanced &&
+    unassignedItems.length === 0;
+
+  let status;
+  let title;
+  let message;
+
+  // Determine the overall balance status.
+
+  if (!allocationBalanced) {
+
+    status = 'error';
+    title = 'Balance Disturbed';
+
+    message =
+      'Some items are not fully assigned. Review the allocations.';
+
+  } else if (
+    hasReceiptTotal &&
+    !receiptBalanced
+  ) {
+
+    status = 'error';
+    title = 'Balance Disturbed';
+
+    const difference =
+      receiptValidation.differenceCents;
+
+    message = difference > 0
+      ? `${formatMoney(difference)} is missing from the calculated bill.`
+      : `${formatMoney(Math.abs(difference))} exceeds the original receipt total.`;
+
+  } else if (hasReceiptTotal) {
+
+    status = 'balanced';
+    title = 'Perfectly Balanced';
+
+    message =
+      'As all bills should be.';
+
+  } else {
+
+    status = 'neutral';
+    title = 'Allocations Balanced';
+
+    message =
+      'All items are allocated. No original receipt total is available.';
+
+  }
+
+  const receiptDifference = receiptValidation
+    ? receiptValidation.differenceCents
+    : null;
+
+  const stoneColors = [
+    '#499BFF',
+    '#FFD84B',
+    '#FF5151',
+    '#B76AFF',
+    '#41E58A',
+    '#FF963D'
+  ];
+
+  return `
+    <section class="balance-protocol ${status}">
+
+      <div class="balance-header">
+
+        <span class="balance-label">
+          ∞ THE BALANCE PROTOCOL
+        </span>
+
+        <span class="balance-status">
+          ${status === 'balanced'
+            ? 'VERIFIED'
+            : status === 'error'
+              ? 'REVIEW'
+              : 'MANUAL'}
+        </span>
+
+      </div>
+
+      <div class="balance-core">
+
+        <div class="balance-symbol">
+          ∞
+        </div>
+
+        <div class="infinity-stones">
+
+          ${stoneColors.map(color => `
+            <span
+              class="infinity-stone"
+              style="--stone-color:${color}"
+            ></span>
+          `).join('')}
+
+        </div>
+
+        <h3 class="balance-title">
+          ${title}
+        </h3>
+
+        <p class="balance-message">
+          ${message}
+        </p>
+
+      </div>
+
+      <div class="balance-details">
+
+        <div class="balance-row">
+          <span>Original receipt total</span>
+          <strong>
+            ${hasReceiptTotal
+              ? formatMoney(receiptTotalCents)
+              : 'Not available'}
+          </strong>
+        </div>
+
+        <div class="balance-row">
+          <span>Calculated bill total</span>
+          <strong>
+            ${formatMoney(grandTotalCents)}
+          </strong>
+        </div>
+
+        <div class="balance-row">
+          <span>Participant allocations</span>
+          <strong>
+            ${formatMoney(allocatedCents)}
+          </strong>
+        </div>
+
+        <div class="balance-row balance-divider">
+          <span>Receipt difference</span>
+
+          <strong class="${
+            receiptDifference === null
+              ? ''
+              : receiptDifference === 0
+                ? 'balance-positive'
+                : 'balance-negative'
+          }">
+
+            ${receiptDifference === null
+              ? 'N/A'
+              : formatMoney(receiptDifference)}
+
+          </strong>
+        </div>
+
+        <div class="balance-row">
+          <span>Allocation difference</span>
+
+          <strong class="${
+            differenceCents === 0
+              ? 'balance-positive'
+              : 'balance-negative'
+          }">
+
+            ${formatMoney(differenceCents)}
+
+          </strong>
+        </div>
+
+        <div class="balance-row">
+          <span>Unassigned items</span>
+
+          <strong class="${
+            unassignedItems.length === 0
+              ? 'balance-positive'
+              : 'balance-negative'
+          }">
+
+            ${unassignedItems.length}
+
+          </strong>
+        </div>
+
+      </div>
+
+    </section>
+  `;
+}
+
+
+
+
 // ── Expense summary ────────────────────────────────────────────
 
 function renderSummary() {
   const wrap = document.getElementById('summaryWrap');
 
-  if (!people.length) {
-    wrap.innerHTML = '';
-    return;
+  if (!people.length && !items.length && !storeInfo.total) {
+  wrap.innerHTML = '';
+  return;
   }
 
     // Calculate expenses using the Splitfinity engine.
@@ -1082,6 +1308,9 @@ function renderSummary() {
   // Render the final summary.
 
   wrap.innerHTML = `
+
+    ${renderBalanceProtocol(result)}
+
     <div class="summary">
 
       <div class="sum-hdr">
