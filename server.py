@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-splitit — receipt splitter (Gemini)
+Splitfinity — AI-powered receipt splitter
 - Serves index.html
 - /parse      : single image/pdf
 - /parse_multi: multiple images
@@ -246,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("\n" + "─" * 56)
-    print("  splitit · gemini receipt splitter")
+    print("  Splitfinity | AI-powered receipt splitter")
     print("─" * 56)
     if not HAS_SDK:
         print("\n  ⚠️  google-genai not installed — run: pip install -r requirements.txt\n")
@@ -254,7 +254,7 @@ if __name__ == "__main__":
         print("\n  ⚠️  GEMINI_API_KEY not set\n")
     else:
         print(f"\n  ✓ SDK loaded")
-        print(f"  ✓ Key: {API_KEY[:8]}...")
+        print("  ✓ API key configured")
         print(f"  ✓ Model: {MODEL}\n")
 
     print(f"  🚀 http://localhost:{PORT}  (binding {HOST}:{PORT})")
