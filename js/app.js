@@ -533,45 +533,49 @@ function renderPeople() {
 // ── Quantity-based item splitting ──────────────────────────────
 
 function splitItem(itemId) {
-  const it = getItem(itemId);
+    const it = getItem(itemId);
 
-  if (!it || it.qty <= 1) return;
+    if (!it || it.qty <= 1) return;
 
-  const unit = parseFloat(
-    (it.price / it.qty).toFixed(2)
-  );
+    // Convert the total item price into cents.
+    const totalCents = toCents(it.price);
 
-  const last = parseFloat(
-    (it.price - unit * (it.qty - 1)).toFixed(2)
-  );
+    // Divide the price without losing any cents.
+    const shares = splitEqually(
+        totalCents,
+        it.qty
+    );
 
-  const idx = items.findIndex(
-    x => x.id === itemId
-  );
+    const idx = items.findIndex(
+        x => x.id === itemId
+    );
 
-  const rows = [];
+    const rows = [];
 
-  for (let i = 0; i < it.qty; i++) {
-    rows.push({
-      id: nextId++,
-      name: `${it.name} #${i + 1}`,
-      price: i === it.qty - 1 ? last : unit,
-      qty: 1,
-      who: people.map(p => p.name),
-      lastWho: null,
-      splitChild: true
-    });
-  }
+    for (let i = 0; i < it.qty; i++) {
+        rows.push({
+        id: nextId++,
+        name: `${it.name} #${i + 1}`,
+        price: fromCents(shares[i]),
+        qty: 1,
 
-  items.splice(idx, 1, ...rows);
+        // Preserve the original item assignments.
+        who: [...it.who],
 
-  renderItems();
+        lastWho: null,
+        splitChild: true
+        });
+    }
 
-  toast(
-    `Split into ${it.qty} rows`,
-    'ok2'
-  );
-}
+    items.splice(idx, 1, ...rows);
+
+    renderItems();
+
+    toast(
+        `Split into ${it.qty} rows`,
+        'ok2'
+    );
+    }
 
 // ── Item assignment toggles ────────────────────────────────────
 
@@ -951,28 +955,20 @@ function renderSummary() {
     return;
   }
 
-  const totals = {};
+    // Calculate expenses using the Splitfinity engine.
+    const result = calculateBill(items, people);
 
-  people.forEach(p => {
-    totals[p.name] = 0;
-  });
+    const totals = Object.create(null);
 
-  items.forEach(it => {
-    const share = it.who.length
-      ? it.price / it.who.length
-      : 0;
-
-    it.who.forEach(n => {
-      if (totals[n] != null) {
-        totals[n] += share;
-      }
+    people.forEach(p => {
+    totals[p.name] = fromCents(
+        result.totals[p.name]
+    );
     });
-  });
 
-  const grandTotal = items.reduce(
-    (s, it) => s + it.price,
-    0
-  );
+    const grandTotal = fromCents(
+    result.grandTotalCents
+    );
 
   // Build the shareable expense summary.
 

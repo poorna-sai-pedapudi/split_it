@@ -177,15 +177,41 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
-            self.send_file("index.html", "text/html; charset=utf-8")
+            self.send_file(
+                "index.html",
+                "text/html; charset=utf-8"
+            )
+
         elif self.path == "/css/styles.css":
-            self.send_file("css/styles.css", "text/css; charset=utf-8")
+            self.send_file(
+                "css/styles.css",
+                "text/css; charset=utf-8"
+            )
+
         elif self.path == "/js/app.js":
-            self.send_file("js/app.js", "application/javascript; charset=utf-8")
+            self.send_file(
+                "js/app.js",
+                "application/javascript; charset=utf-8"
+            )
+
+        elif self.path == "/js/calculations.js":
+            self.send_file(
+                "js/calculations.js",
+                "application/javascript; charset=utf-8"
+            )
+
         elif self.path == "/health":
-            self.send_json(200, {"ok": True, "has_sdk": HAS_SDK, "has_key": bool(API_KEY), "model": MODEL})
+            self.send_json(200, {
+                "ok": True,
+                "has_sdk": HAS_SDK,
+                "has_key": bool(API_KEY),
+                "model": MODEL
+            })
+
         else:
-            self.send_json(404, {"error": "not found"})
+            self.send_json(404, {
+                "error": "not found"
+            })
 
     def do_POST(self):
         if self.path not in ("/parse", "/parse_multi"):
