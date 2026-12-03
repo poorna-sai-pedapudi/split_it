@@ -1,0 +1,1215 @@
+
+// ── State ──────────────────────────────────────────────────────
+let uploads = [];
+let uploadMode = 'none';
+
+let people = [
+  { name: 'Syed', color: '#f97316' },
+  { name: 'Nitheesh', color: '#38bdf8' },
+  { name: 'Harish', color: '#a3e636' },
+  { name: 'Divya', color: '#fbbf24' },
+  { name: 'Subham', color: '#c084fc' },
+  { name: 'Mouli', color: '#f472b6' }
+];
+
+let items = [];
+let nextId = 0;
+
+let storeInfo = {
+  store: '',
+  tax: 0,
+  discount: 0,
+  tip: 0,
+  total: 0
+};
+
+const COLORS = [
+  '#f97316',
+  '#38bdf8',
+  '#a3e635',
+  '#fbbf24',
+  '#c084fc',
+  '#f472b6',
+  '#34d399',
+  '#fb7185'
+];
+
+// ── Helpers ────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getItem(id) {
+  return items.find(x => x.id === id);
+}
+
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+
+  el.textContent = msg;
+  el.className = `toast ${type} show`;
+
+  clearTimeout(el._t);
+
+  el._t = setTimeout(() => {
+    el.className = 'toast';
+  }, 3200);
+}
+
+// ── File handling ──────────────────────────────────────────────
+
+function openPicker() {
+  document.getElementById('fileInput').click();
+}
+
+document.getElementById('fileInput').addEventListener(
+  'change',
+  async e => {
+    await addFiles(Array.from(e.target.files || []));
+    e.target.value = '';
+  }
+);
+
+const dz = document.getElementById('dropZone');
+
+dz.addEventListener('dragover', e => {
+  e.preventDefault();
+  dz.classList.add('drag');
+});
+
+dz.addEventListener('dragleave', () => {
+  dz.classList.remove('drag');
+});
+
+dz.addEventListener('drop', async e => {
+  e.preventDefault();
+  dz.classList.remove('drag');
+
+  await addFiles(
+    Array.from(e.dataTransfer.files)
+  );
+});
+
+async function toDataURL(file) {
+  return new Promise(res => {
+    const r = new FileReader();
+
+    r.onload = () => res(r.result);
+
+    r.readAsDataURL(file);
+  });
+}
+
+async function addFiles(files) {
+  const pdfs = files.filter(
+    f => f.type === 'application/pdf'
+  );
+
+  const imgs = files.filter(
+    f => f.type !== 'application/pdf'
+  );
+
+  if (pdfs.length && imgs.length) {
+    toast('Upload images OR one PDF, not both', 'err');
+    return;
+  }
+
+  if (pdfs.length) {
+    if (pdfs.length > 1) {
+      toast('Only one PDF allowed', 'err');
+      return;
+    }
+
+    if (uploadMode === 'images' && uploads.length) {
+      toast('Clear images before adding a PDF', 'err');
+      return;
+    }
+
+    const f = pdfs[0];
+    const dataUrl = await toDataURL(f);
+
+    uploads = [
+      {
+        name: f.name,
+        b64: dataUrl.split(',')[1],
+        type: 'application/pdf',
+        dataUrl,
+        size: f.size || 0
+      }
+    ];
+
+    uploadMode = 'pdf';
+
+    renderUploads();
+    return;
+  }
+
+  if (imgs.length) {
+    if (uploadMode === 'pdf' && uploads.length) {
+      toast('Clear PDF before adding images', 'err');
+      return;
+    }
+
+    uploadMode = 'images';
+
+    for (const f of imgs) {
+      const dataUrl = await toDataURL(f);
+
+      uploads.push({
+        name: f.name,
+        b64: dataUrl.split(',')[1],
+        type: f.type || 'image/jpeg',
+        dataUrl,
+        size: f.size || 0
+      });
+    }
+
+    renderUploads();
+  }
+}
+
+function clearUploads() {
+  uploads = [];
+  uploadMode = 'none';
+
+  renderUploads();
+}
+
+function removeUpload(i) {
+  uploads.splice(i, 1);
+
+  if (!uploads.length) {
+    uploadMode = 'none';
+  }
+
+  renderUploads();
+}
+
+function renderUploads() {
+  const has = uploads.length > 0;
+
+  document.getElementById('scanBtn').disabled = !has;
+  document.getElementById('clearBtn').disabled = !has;
+
+  document.getElementById('queueMeta').textContent =
+    !has
+      ? ''
+      : uploadMode === 'pdf'
+        ? '1 PDF queued'
+        : `${uploads.length} image(s) queued`;
+
+  const list = document.getElementById('fileList');
+
+  if (!has) {
+    list.style.display = 'none';
+    list.innerHTML = '';
+    return;
+  }
+
+  list.style.display = 'flex';
+
+  list.innerHTML = uploads.map((u, i) => {
+    const isPdf = u.type === 'application/pdf';
+
+    const thumb = isPdf
+      ? `<div class="thumb">📄</div>`
+      : `<div class="thumb">
+           <img src="${u.dataUrl}" alt="">
+         </div>`;
+
+    return `
+      <div class="file-row">
+        <div class="file-left">
+          ${thumb}
+
+          <div>
+            <div class="fname">
+              ${esc(u.name)}
+            </div>
+
+            <div class="fmeta">
+              ${isPdf ? 'PDF' : 'IMG'} ·
+              ${(u.size / 1024).toFixed(0)} KB
+            </div>
+          </div>
+        </div>
+
+        <button
+          class="btn btn-ghost btn-sm"
+          onclick="removeUpload(${i})"
+        >
+          Remove
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── Receipt scanning ───────────────────────────────────────────
+
+async function scanReceipt() {
+  if (!uploads.length) {
+    toast('Add a receipt first', 'err');
+    return;
+  }
+
+  const btn = document.getElementById('scanBtn');
+  const st = document.getElementById('scanSt');
+
+  btn.disabled = true;
+
+  st.innerHTML =
+    '<span class="spinner"></span>Asking Gemini…';
+
+  st.className = 'scan-st';
+
+  try {
+    let endpoint;
+    let payload;
+
+    if (
+      uploadMode === 'images' &&
+      uploads.length > 1
+    ) {
+      endpoint = '/parse_multi';
+
+      payload = {
+        images: uploads.map(u => ({
+          image_b64: u.b64,
+          media_type: u.type
+        }))
+      };
+
+    } else {
+      endpoint = '/parse';
+
+      payload = {
+        image_b64: uploads[0].b64,
+        media_type: uploads[0].type
+      };
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+
+      headers: {
+        'Content-Type': 'application/json'
+      },
+
+      body: JSON.stringify(payload)
+    });
+
+    const json = await res.json();
+
+    if (!res.ok) {
+      throw new Error(
+        json.error || `Server error ${res.status}`
+      );
+    }
+
+    const data = json.data;
+
+    storeInfo = {
+      store: data.store || '',
+      tax: data.tax || 0,
+      discount: data.discount || 0,
+      tip: data.tip || 0,
+      total: data.total || 0
+    };
+
+    items = (data.items || []).map(it => ({
+      id: nextId++,
+      name: it.name || 'Item',
+      price: Number(it.price) || 0,
+      qty: Math.max(1, parseInt(it.qty) || 1),
+      who: people.map(p => p.name),
+      lastWho: null,
+      splitChild: false
+    }));
+
+    // Add tax as a regular assignable item.
+
+    if (data.tax && data.tax > 0) {
+      items.push({
+        id: nextId++,
+        name: 'Tax',
+        price: Number(data.tax),
+        qty: 1,
+        who: people.map(p => p.name),
+        lastWho: null,
+        splitChild: false
+      });
+    }
+
+    // Add tip as a regular assignable item.
+
+    if (data.tip && data.tip > 0) {
+      items.push({
+        id: nextId++,
+        name: 'Tip',
+        price: Number(data.tip),
+        qty: 1,
+        who: people.map(p => p.name),
+        lastWho: null,
+        splitChild: false
+      });
+    }
+
+    renderStoreStrip();
+    renderItems();
+
+    st.textContent = `✓ ${items.length} items found`;
+    st.className = 'scan-st ok';
+
+    toast(
+      `Scanned ${items.length} items!`,
+      'ok2'
+    );
+
+  } catch (e) {
+    st.textContent = `✕ ${e.message}`;
+    st.className = 'scan-st err';
+
+    toast(e.message, 'err');
+
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Store information ──────────────────────────────────────────
+
+function renderStoreStrip() {
+  const el = document.getElementById('storeStrip');
+  const s = storeInfo;
+
+  if (!s.store && !s.total) {
+    el.style.display = 'none';
+    return;
+  }
+
+  const parts = [];
+
+  if (s.store) {
+    parts.push(`
+      <span class="sl">STORE</span>
+      <span class="sv">${esc(s.store)}</span>
+    `);
+  }
+
+  if (s.total) {
+    parts.push(`
+      <span class="sl">TOTAL</span>
+      <span class="sv">$${s.total.toFixed(2)}</span>
+    `);
+  }
+
+  if (s.tax) {
+    parts.push(`
+      <span class="sl">TAX</span>
+      <span class="sv">$${s.tax.toFixed(2)}</span>
+    `);
+  }
+
+  if (s.discount) {
+    parts.push(`
+      <span class="sl">SAVED</span>
+
+      <span class="sv" style="color:var(--green)">
+        $${s.discount.toFixed(2)}
+      </span>
+    `);
+  }
+
+  if (s.tip) {
+    parts.push(`
+      <span class="sl">TIP</span>
+      <span class="sv">$${s.tip.toFixed(2)}</span>
+    `);
+  }
+
+  el.innerHTML = parts.join(
+    '<span class="sdiv"></span>'
+  );
+
+  el.style.display = 'flex';
+}
+
+// ── Participants ───────────────────────────────────────────────
+
+function addPerson() {
+  const inp = document.getElementById('personInput');
+
+  const name = inp.value.trim();
+
+  if (!name) return;
+
+  if (
+    people.find(
+      p => p.name.toLowerCase() === name.toLowerCase()
+    )
+  ) {
+    return;
+  }
+
+  people.push({
+    name,
+    color: COLORS[people.length % COLORS.length]
+  });
+
+  inp.value = '';
+
+  normalizeAssignments();
+  renderPeople();
+  renderItems();
+}
+
+function removePerson(i) {
+  people.splice(i, 1);
+
+  normalizeAssignments();
+  renderPeople();
+  renderItems();
+}
+
+function normalizeAssignments() {
+  const names = people.map(p => p.name);
+
+  items.forEach(it => {
+    it.who = (it.who || []).filter(
+      n => names.includes(n)
+    );
+
+    it.lastWho = (it.lastWho || []).filter(
+      n => names.includes(n)
+    );
+
+    if (!it.who.length) {
+      it.who = [...names];
+    }
+  });
+}
+
+function renderPeople() {
+  const el = document.getElementById('peoplePills');
+
+  el.innerHTML = '';
+
+  people.forEach((p, i) => {
+    const d = document.createElement('div');
+
+    d.className = 'p-chip';
+    d.style.background = p.color + '14';
+
+    d.innerHTML = `
+      <span
+        class="pdot"
+        style="
+          background:${p.color};
+          box-shadow:0 0 6px ${p.color}88
+        "
+      ></span>
+
+      <span>${esc(p.name)}</span>
+
+      <button
+        class="p-rm"
+        onclick="removePerson(${i})"
+      >
+        ✕
+      </button>
+    `;
+
+    el.appendChild(d);
+  });
+}
+
+// ── Quantity-based item splitting ──────────────────────────────
+
+function splitItem(itemId) {
+  const it = getItem(itemId);
+
+  if (!it || it.qty <= 1) return;
+
+  const unit = parseFloat(
+    (it.price / it.qty).toFixed(2)
+  );
+
+  const last = parseFloat(
+    (it.price - unit * (it.qty - 1)).toFixed(2)
+  );
+
+  const idx = items.findIndex(
+    x => x.id === itemId
+  );
+
+  const rows = [];
+
+  for (let i = 0; i < it.qty; i++) {
+    rows.push({
+      id: nextId++,
+      name: `${it.name} #${i + 1}`,
+      price: i === it.qty - 1 ? last : unit,
+      qty: 1,
+      who: people.map(p => p.name),
+      lastWho: null,
+      splitChild: true
+    });
+  }
+
+  items.splice(idx, 1, ...rows);
+
+  renderItems();
+
+  toast(
+    `Split into ${it.qty} rows`,
+    'ok2'
+  );
+}
+
+// ── Item assignment toggles ────────────────────────────────────
+
+function toggleWho(itemId, personName) {
+  const it = getItem(itemId);
+
+  if (!it) return;
+
+  const idx = it.who.indexOf(personName);
+
+  if (idx !== -1) {
+    if (it.who.length > 1) {
+      it.lastWho = [...it.who];
+      it.who.splice(idx, 1);
+    }
+  } else {
+    it.lastWho = [...it.who];
+    it.who.push(personName);
+  }
+
+  updateItemChips(itemId);
+  renderSummary();
+}
+
+function toggleAll(itemId) {
+  const it = getItem(itemId);
+
+  if (!it) return;
+
+  const allOn = it.who.length === people.length;
+
+  if (allOn) {
+    const restore =
+      it.lastWho && it.lastWho.length
+        ? it.lastWho.filter(
+            n => people.some(p => p.name === n)
+          )
+        : null;
+
+    it.who =
+      restore && restore.length
+        ? restore
+        : [people[0]?.name].filter(Boolean);
+
+  } else {
+    if (it.who.length !== people.length) {
+      it.lastWho = [...it.who];
+    }
+
+    it.who = people.map(p => p.name);
+  }
+
+  updateItemChips(itemId);
+  renderSummary();
+}
+
+function updateItemChips(itemId) {
+  const it = getItem(itemId);
+
+  const card = document.querySelector(
+    `.item-card[data-id="${itemId}"]`
+  );
+
+  if (!it || !card) return;
+
+  const allOn = it.who.length === people.length;
+
+  const ac = card.querySelector('[data-all]');
+
+  if (ac) {
+    ac.className =
+      `all-chip${allOn ? ' on' : ''}`;
+  }
+
+  card.querySelectorAll(
+    '.a-chip[data-person]'
+  ).forEach(chip => {
+    const pName = chip.dataset.person;
+
+    const p = people.find(
+      x => x.name === pName
+    );
+
+    if (!p) return;
+
+    const on = it.who.includes(pName);
+
+    chip.className =
+      `a-chip${on ? ' on' : ''}`;
+
+    chip.style.borderColor =
+      on ? p.color + '60' : '';
+
+    chip.style.background =
+      on ? p.color + '18' : '';
+
+    chip.style.color =
+      on ? 'var(--text)' : '';
+
+    const dot = chip.querySelector('.cdot');
+
+    if (dot) {
+      dot.style.background =
+        on ? p.color : 'var(--text-dim)';
+
+      dot.style.boxShadow =
+        on ? `0 0 5px ${p.color}88` : 'none';
+    }
+  });
+}
+
+// ── Render receipt items ───────────────────────────────────────
+
+function renderItems() {
+  const el = document.getElementById('itemsList');
+
+  if (!items.length) {
+    el.innerHTML = `
+      <div
+        style="
+          font-size:12px;
+          color:var(--text-dim);
+          font-family:var(--mono);
+          padding:6px 0 10px
+        "
+      >
+        No items yet — scan a receipt or add manually below.
+      </div>
+    `;
+
+    renderSummary();
+    return;
+  }
+
+  el.innerHTML = items.map(it => {
+    const allOn =
+      it.who.length === people.length;
+
+    const chips = people.map(p => {
+      const on = it.who.includes(p.name);
+
+      return `
+        <span
+          class="a-chip${on ? ' on' : ''}"
+          data-person="${esc(p.name)}"
+          data-item="${it.id}"
+
+          style="${
+            on
+              ? `border-color:${p.color}60;
+                 background:${p.color}18;
+                 color:var(--text)`
+              : ''
+          }"
+        >
+          <span
+            class="cdot"
+
+            style="
+              background:${
+                on ? p.color : 'var(--text-dim)'
+              };
+
+              box-shadow:${
+                on ? `0 0 5px ${p.color}88` : 'none'
+              }
+            "
+          ></span>
+
+          ${esc(p.name)}
+        </span>
+      `;
+    }).join('');
+
+    const qtyRow =
+      it.qty > 1 && !it.splitChild
+
+        ? `
+          <div class="item-meta">
+            <span class="qty-badge">
+              ×${it.qty}
+            </span>
+
+            <button
+              class="split-btn"
+              data-split="${it.id}"
+            >
+              ⋮ Split into ${it.qty}
+            </button>
+          </div>
+        `
+
+        : it.splitChild
+
+          ? `
+            <div class="split-label">
+              ↳ split row
+            </div>
+          `
+
+          : '';
+
+    return `
+      <div
+        class="item-card"
+        data-id="${it.id}"
+      >
+        <div class="item-grid">
+          <div>
+            <input
+              class="iname"
+              data-id="${it.id}"
+              value="${esc(it.name)}"
+
+              style="${
+                it.splitChild
+                  ? 'color:var(--text-mid);font-size:13px'
+                  : ''
+              }"
+            />
+
+            ${qtyRow}
+
+            <div class="assign-row">
+              <span
+                class="all-chip${allOn ? ' on' : ''}"
+                data-all="${it.id}"
+              >
+                ALL
+              </span>
+
+              ${chips}
+            </div>
+          </div>
+
+          <div class="price-wrap">
+            <span class="sym">$</span>
+
+            <input
+              class="inp-price"
+              type="number"
+              step="0.01"
+              data-id="${it.id}"
+              value="${it.price.toFixed(2)}"
+            />
+          </div>
+
+          <button
+            class="btn-icon"
+            data-del="${it.id}"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Update item names.
+
+  el.querySelectorAll('.iname').forEach(inp => {
+    inp.addEventListener('change', function () {
+      const it = getItem(
+        Number(this.dataset.id)
+      );
+
+      if (it) {
+        it.name = this.value;
+      }
+    });
+  });
+
+  // Update item prices.
+
+  el.querySelectorAll('.inp-price').forEach(inp => {
+    inp.addEventListener('change', function () {
+      const it = getItem(
+        Number(this.dataset.id)
+      );
+
+      if (it) {
+        it.price = parseFloat(this.value) || 0;
+
+        renderSummary();
+      }
+    });
+  });
+
+  renderSummary();
+}
+
+// ── Delegated item event handling ──────────────────────────────
+
+document.getElementById('itemsList').addEventListener(
+  'click',
+  function (e) {
+
+    const delBtn = e.target.closest('[data-del]');
+
+    if (delBtn) {
+      deleteItem(Number(delBtn.dataset.del));
+      return;
+    }
+
+    const splitBtn = e.target.closest('[data-split]');
+
+    if (splitBtn) {
+      splitItem(Number(splitBtn.dataset.split));
+      return;
+    }
+
+    const allChip = e.target.closest('[data-all]');
+
+    if (allChip) {
+      toggleAll(Number(allChip.dataset.all));
+      return;
+    }
+
+    const pChip = e.target.closest(
+      '.a-chip[data-person]'
+    );
+
+    if (pChip) {
+      toggleWho(
+        Number(pChip.dataset.item),
+        pChip.dataset.person
+      );
+
+      return;
+    }
+  }
+);
+
+// ── Delete item ────────────────────────────────────────────────
+
+function deleteItem(id) {
+  items = items.filter(
+    x => x.id !== id
+  );
+
+  renderItems();
+}
+
+// ── Manual item entry ──────────────────────────────────────────
+
+function addManualItem() {
+  const nameEl = document.getElementById('newItemName');
+  const priceEl = document.getElementById('newItemPrice');
+
+  const name = nameEl.value.trim();
+
+  if (!name) return;
+
+  items.push({
+    id: nextId++,
+    name,
+    price: parseFloat(priceEl.value) || 0,
+    qty: 1,
+    who: people.map(p => p.name),
+    lastWho: null,
+    splitChild: false
+  });
+
+  nameEl.value = '';
+  priceEl.value = '';
+
+  renderItems();
+}
+
+// ── Expense summary ────────────────────────────────────────────
+
+function renderSummary() {
+  const wrap = document.getElementById('summaryWrap');
+
+  if (!people.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const totals = {};
+
+  people.forEach(p => {
+    totals[p.name] = 0;
+  });
+
+  items.forEach(it => {
+    const share = it.who.length
+      ? it.price / it.who.length
+      : 0;
+
+    it.who.forEach(n => {
+      if (totals[n] != null) {
+        totals[n] += share;
+      }
+    });
+  });
+
+  const grandTotal = items.reduce(
+    (s, it) => s + it.price,
+    0
+  );
+
+  // Build the shareable expense summary.
+
+  function buildExportText() {
+    const date = new Date().toLocaleDateString(
+      'en-US',
+      {
+        month: 'short',
+        day: 'numeric'
+      }
+    );
+
+    const store = storeInfo.store || 'Receipt';
+
+    let txt = `${store} · ${date}\n\n`;
+
+    people.forEach(p => {
+      txt += `${p.name}: $${totals[p.name].toFixed(2)}\n`;
+    });
+
+    txt += `\nTotal: $${grandTotal.toFixed(2)}`;
+
+    return txt;
+  }
+
+  // Copy expense breakdown.
+
+  function copyToClipboard() {
+    navigator.clipboard.writeText(
+      buildExportText()
+    )
+    .then(() => {
+      toast('Copied to clipboard!', 'ok2');
+    })
+    .catch(() => {
+      toast('Copy failed', 'err');
+    });
+  }
+
+  // Open Splitwise.
+
+  function openSplitwise() {
+    const desc = encodeURIComponent(
+      storeInfo.store || 'Receipt'
+    );
+
+    window.open(
+      `https://secure.splitwise.com/#/dashboard?popup=add-bill&description=${desc}&cost=${grandTotal.toFixed(2)}`,
+      '_blank'
+    );
+  }
+
+  // Additional receipt information.
+
+  const extras = [];
+
+  if (storeInfo.tax) {
+    extras.push(`
+      <span
+        style="
+          color:var(--text-dim);
+          font-family:var(--mono);
+          font-size:11px
+        "
+      >
+        tax
+
+        <strong style="color:var(--text)">
+          $${storeInfo.tax.toFixed(2)}
+        </strong>
+      </span>
+    `);
+  }
+
+  if (storeInfo.tip) {
+    extras.push(`
+      <span
+        style="
+          color:var(--text-dim);
+          font-family:var(--mono);
+          font-size:11px
+        "
+      >
+        tip
+
+        <strong style="color:var(--text)">
+          $${storeInfo.tip.toFixed(2)}
+        </strong>
+      </span>
+    `);
+  }
+
+  if (storeInfo.discount) {
+    extras.push(`
+      <span
+        style="
+          color:var(--text-dim);
+          font-family:var(--mono);
+          font-size:11px
+        "
+      >
+        saved
+
+        <strong style="color:var(--green)">
+          $${storeInfo.discount.toFixed(2)}
+        </strong>
+      </span>
+    `);
+  }
+
+  // Render the final summary.
+
+  wrap.innerHTML = `
+    <div class="summary">
+
+      <div class="sum-hdr">
+
+        <div class="sum-lbl">
+          // totals
+        </div>
+
+        <div
+          style="
+            display:flex;
+            gap:14px;
+            align-items:center;
+            flex-wrap:wrap
+          "
+        >
+          ${extras.join('')}
+
+          ${
+            grandTotal > 0
+
+              ? `
+                <div class="sum-grand">
+                  items total
+
+                  <strong>
+                    $${grandTotal.toFixed(2)}
+                  </strong>
+                </div>
+              `
+
+              : ''
+          }
+        </div>
+      </div>
+
+      ${
+        people.map(p => {
+          const pct = grandTotal > 0
+            ? (totals[p.name] / grandTotal) * 100
+            : 0;
+
+          return `
+            <div class="sum-row">
+
+              <div class="sum-person">
+
+                <div class="sum-name">
+
+                  <span
+                    class="sdot"
+                    style="
+                      background:${p.color};
+                      box-shadow:0 0 8px ${p.color}88
+                    "
+                  ></span>
+
+                  ${esc(p.name)}
+                </div>
+
+                <div class="sum-amt">
+                  $${totals[p.name].toFixed(2)}
+                </div>
+
+              </div>
+
+              ${
+                grandTotal > 0
+
+                  ? `
+                    <div class="pbar-bg">
+
+                      <div
+                        class="pbar"
+                        style="
+                          width:${pct}%;
+                          background:${p.color};
+                          box-shadow:0 0 8px ${p.color}66
+                        "
+                      ></div>
+
+                    </div>
+                  `
+
+                  : ''
+              }
+
+            </div>
+          `;
+        }).join('')
+      }
+
+      ${
+        grandTotal > 0
+
+          ? `
+            <div class="export-row">
+
+              <button
+                class="btn-copy"
+                onclick="copyToClipboard()"
+              >
+                📋 Copy for WhatsApp
+              </button>
+
+              <button
+                class="btn-sw"
+                onclick="openSplitwise()"
+              >
+                ↗ Open in Splitwise
+              </button>
+
+            </div>
+          `
+
+          : ''
+      }
+
+    </div>
+  `;
+}
+
+// ── Application initialization ─────────────────────────────────
+
+renderUploads();
+renderPeople();
+renderItems();

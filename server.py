@@ -18,6 +18,7 @@ import os
 import json
 import base64
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
 
 try:
     from google import genai
@@ -30,6 +31,8 @@ API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 PORT    = int(os.environ.get("PORT", 8765))   # Render sets $PORT; local fallback 8765
 HOST    = "0.0.0.0"                            # must bind 0.0.0.0 on Render (not localhost)
 MODEL   = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
+
+BASE_DIR = Path(__file__).resolve().parent
 
 MAX_REQUEST_BYTES = 16 * 1024 * 1024  # 16 MB
 
@@ -154,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_file(self, path, mime):
         try:
-            with open(path, "rb") as f:
+            with open(BASE_DIR / path, "rb") as f:
                 data = f.read()
         except FileNotFoundError:
             self.send_json(404, {"error": f"Missing file: {path}"})
@@ -175,6 +178,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             self.send_file("index.html", "text/html; charset=utf-8")
+        elif self.path == "/css/styles.css":
+            self.send_file("css/styles.css", "text/css; charset=utf-8")
+        elif self.path == "/js/app.js":
+            self.send_file("js/app.js", "application/javascript; charset=utf-8")
         elif self.path == "/health":
             self.send_json(200, {"ok": True, "has_sdk": HAS_SDK, "has_key": bool(API_KEY), "model": MODEL})
         else:
