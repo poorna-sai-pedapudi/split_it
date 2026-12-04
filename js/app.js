@@ -1169,143 +1169,344 @@ function renderBalanceProtocol(result) {
 }
 
 
+// ============================================================
+// SPLITFINITY — EXPANDABLE EXPENSE BREAKDOWN
+// ============================================================
+
+// Preserve expanded sections when the summary re-renders.
+const expandedSummarySections = new Set();
+
+
+// ── Render all receipt items ──────────────────────────────────
+
+function renderReceiptBreakdown(result) {
+
+  if (!items.length) {
+    return '';
+  }
+
+  const isOpen = expandedSummarySections.has('receipt');
+
+  return `
+    <details
+      class="expense-accordion receipt-accordion"
+      data-section="receipt"
+      ${isOpen ? 'open' : ''}
+    >
+
+      <summary class="expense-accordion-header">
+
+        <div class="expense-header-left">
+
+          <span class="receipt-summary-icon">
+            ▤
+          </span>
+
+          <div>
+            <div class="expense-section-title">
+              All receipt items
+            </div>
+
+            <div class="expense-section-meta">
+              ${items.length} item(s)
+            </div>
+          </div>
+
+        </div>
+
+        <div class="expense-header-right">
+
+          <strong class="expense-section-total">
+            ${formatMoney(result.grandTotalCents)}
+          </strong>
+
+          <span class="accordion-chevron"></span>
+
+        </div>
+
+      </summary>
+
+      <div class="expense-accordion-content">
+
+        ${items.map(item => {
+
+          const assignedPeople = people.filter(
+            person => (item.who || []).includes(person.name)
+          );
+
+          return `
+            <div class="expense-detail-row">
+
+              <div class="expense-detail-info">
+
+                <span class="expense-item-name">
+                  ${esc(item.name)}
+                </span>
+
+                <span class="expense-item-meta">
+                  ${assignedPeople.length
+                    ? esc(
+                        assignedPeople
+                          .map(person => person.name)
+                          .join(', ')
+                      )
+                    : 'Unassigned'}
+                </span>
+
+              </div>
+
+              <span class="expense-item-amount">
+                ${formatMoney(toCents(item.price))}
+              </span>
+
+            </div>
+          `;
+
+        }).join('')}
+
+        <div class="expense-detail-footer">
+
+          <span>Receipt items total</span>
+
+          <strong>
+            ${formatMoney(result.grandTotalCents)}
+          </strong>
+
+        </div>
+
+      </div>
+
+    </details>
+  `;
+}
+
+
+// ── Render individual participant breakdowns ─────────────────
+
+function renderParticipantBreakdowns(result) {
+
+  return people.map(person => {
+
+    const participantItems =
+      result.breakdown[person.name] || [];
+
+    const totalCents =
+      result.totals[person.name] || 0;
+
+    const sectionKey =
+      `person:${person.name}`;
+
+    const isOpen =
+      expandedSummarySections.has(sectionKey);
+
+    return `
+      <details
+        class="expense-accordion participant-accordion"
+        data-section="${esc(sectionKey)}"
+        style="--person-color:${person.color}"
+        ${isOpen ? 'open' : ''}
+      >
+
+        <summary class="expense-accordion-header">
+
+          <div class="expense-header-left">
+
+            <span class="participant-stone"></span>
+
+            <div>
+
+              <div class="expense-section-title">
+                ${esc(person.name)}
+              </div>
+
+              <div class="expense-section-meta">
+                ${participantItems.length} assigned item(s)
+              </div>
+
+            </div>
+
+          </div>
+
+          <div class="expense-header-right">
+
+            <strong class="participant-expense-total">
+              ${formatMoney(totalCents)}
+            </strong>
+
+            <span class="accordion-chevron"></span>
+
+          </div>
+
+        </summary>
+
+        <div class="expense-accordion-content">
+
+          ${participantItems.length
+            ? participantItems.map(item => `
+
+                <div class="expense-detail-row">
+
+                  <span class="expense-item-name">
+                    ${esc(item.itemName)}
+                  </span>
+
+                  <span class="expense-item-amount">
+                    ${formatMoney(item.shareCents)}
+                  </span>
+
+                </div>
+
+              `).join('')
+            : `
+              <div class="expense-empty">
+                No items assigned to this participant.
+              </div>
+            `
+          }
+
+          <div class="expense-detail-footer">
+
+            <span>Total amount</span>
+
+            <strong style="color:var(--person-color)">
+              ${formatMoney(totalCents)}
+            </strong>
+
+          </div>
+
+        </div>
+
+      </details>
+    `;
+
+  }).join('');
+}
+
+
+// ── Preserve accordion state ─────────────────────────────────
+
+function initializeExpenseAccordions() {
+
+  const wrap = document.getElementById('summaryWrap');
+
+  wrap.querySelectorAll(
+    '.expense-accordion'
+  ).forEach(section => {
+
+    section.addEventListener('toggle', () => {
+
+      // Ignore events from previously rendered sections.
+      if (!section.isConnected) return;
+
+      const key = section.dataset.section;
+
+      if (section.open) {
+        expandedSummarySections.add(key);
+      } else {
+        expandedSummarySections.delete(key);
+      }
+
+      updateAccordionToggleButton();
+
+    });
+
+  });
+
+  updateAccordionToggleButton();
+}
+
+
+// ── Expand / collapse all participant sections ────────────────
+
+function toggleAllExpenseSections() {
+
+  const sections = Array.from(
+    document.querySelectorAll(
+      '#summaryWrap .participant-accordion'
+    )
+  );
+
+  const allOpen = sections.every(
+    section => section.open
+  );
+
+  sections.forEach(section => {
+
+    section.open = !allOpen;
+
+    const key = section.dataset.section;
+
+    if (section.open) {
+      expandedSummarySections.add(key);
+    } else {
+      expandedSummarySections.delete(key);
+    }
+
+  });
+
+  updateAccordionToggleButton();
+}
+
+
+function updateAccordionToggleButton() {
+
+  const button = document.getElementById(
+    'toggleExpenseSections'
+  );
+
+  if (!button) return;
+
+  const sections = Array.from(
+    document.querySelectorAll(
+      '#summaryWrap .participant-accordion'
+    )
+  );
+
+  button.textContent =
+    sections.length &&
+    sections.every(section => section.open)
+      ? 'Collapse all'
+      : 'Expand all';
+}
+
 
 
 // ── Expense summary ────────────────────────────────────────────
 
+
+// ── Expense summary ───────────────────────────────────────────
+
 function renderSummary() {
+
   const wrap = document.getElementById('summaryWrap');
 
-  if (!people.length && !items.length && !storeInfo.total) {
-  wrap.innerHTML = '';
-  return;
+  if (
+    !people.length &&
+    !items.length &&
+    !storeInfo.total
+  ) {
+    wrap.innerHTML = '';
+    return;
   }
 
-    // Calculate expenses using the Splitfinity engine.
-    const result = calculateBill(items, people);
+  // Calculate all amounts using the calculation engine.
+  const result = calculateBill(items, people);
 
-    const totals = Object.create(null);
+  const grandTotal = result.grandTotalCents;
 
-    people.forEach(p => {
-    totals[p.name] = fromCents(
-        result.totals[p.name]
-    );
-    });
+  // Remove stale participant accordion states.
+  const validSections = new Set([
+    'receipt',
+    ...people.map(person => `person:${person.name}`)
+  ]);
 
-    const grandTotal = fromCents(
-    result.grandTotalCents
-    );
+  for (const key of expandedSummarySections) {
 
-  // Build the shareable expense summary.
+    if (!validSections.has(key)) {
+      expandedSummarySections.delete(key);
+    }
 
-  function buildExportText() {
-    const date = new Date().toLocaleDateString(
-      'en-US',
-      {
-        month: 'short',
-        day: 'numeric'
-      }
-    );
-
-    const store = storeInfo.store || 'Receipt';
-
-    let txt = `${store} · ${date}\n\n`;
-
-    people.forEach(p => {
-      txt += `${p.name}: $${totals[p.name].toFixed(2)}\n`;
-    });
-
-    txt += `\nTotal: $${grandTotal.toFixed(2)}`;
-
-    return txt;
   }
-
-  // Copy expense breakdown.
-
-  function copyToClipboard() {
-    navigator.clipboard.writeText(
-      buildExportText()
-    )
-    .then(() => {
-      toast('Copied to clipboard!', 'ok2');
-    })
-    .catch(() => {
-      toast('Copy failed', 'err');
-    });
-  }
-
-  // Open Splitwise.
-
-  function openSplitwise() {
-    const desc = encodeURIComponent(
-      storeInfo.store || 'Receipt'
-    );
-
-    window.open(
-      `https://secure.splitwise.com/#/dashboard?popup=add-bill&description=${desc}&cost=${grandTotal.toFixed(2)}`,
-      '_blank'
-    );
-  }
-
-  // Additional receipt information.
-
-  const extras = [];
-
-  if (storeInfo.tax) {
-    extras.push(`
-      <span
-        style="
-          color:var(--text-dim);
-          font-family:var(--mono);
-          font-size:11px
-        "
-      >
-        tax
-
-        <strong style="color:var(--text)">
-          $${storeInfo.tax.toFixed(2)}
-        </strong>
-      </span>
-    `);
-  }
-
-  if (storeInfo.tip) {
-    extras.push(`
-      <span
-        style="
-          color:var(--text-dim);
-          font-family:var(--mono);
-          font-size:11px
-        "
-      >
-        tip
-
-        <strong style="color:var(--text)">
-          $${storeInfo.tip.toFixed(2)}
-        </strong>
-      </span>
-    `);
-  }
-
-  if (storeInfo.discount) {
-    extras.push(`
-      <span
-        style="
-          color:var(--text-dim);
-          font-family:var(--mono);
-          font-size:11px
-        "
-      >
-        saved
-
-        <strong style="color:var(--green)">
-          $${storeInfo.discount.toFixed(2)}
-        </strong>
-      </span>
-    `);
-  }
-
-  // Render the final summary.
 
   wrap.innerHTML = `
 
@@ -1313,124 +1514,92 @@ function renderSummary() {
 
     <div class="summary">
 
-      <div class="sum-hdr">
+      <div class="expense-summary-heading">
 
-        <div class="sum-lbl">
-          // totals
+        <div>
+
+          <div class="sum-lbl">
+            // Expense Summary
+          </div>
+
+          <div class="expense-summary-store">
+            ${esc(storeInfo.store || 'Current Bill')}
+          </div>
+
+          <div class="expense-section-meta">
+            ${items.length} item(s) ·
+            ${people.length} participant(s)
+          </div>
+
         </div>
 
-        <div
-          style="
-            display:flex;
-            gap:14px;
-            align-items:center;
-            flex-wrap:wrap
-          "
-        >
-          ${extras.join('')}
+        <div class="expense-summary-amount">
 
-          ${
-            grandTotal > 0
+          <span class="expense-section-meta">
+            TOTAL BILL
+          </span>
 
-              ? `
-                <div class="sum-grand">
-                  items total
+          <strong>
+            ${formatMoney(grandTotal)}
+          </strong>
 
-                  <strong>
-                    $${grandTotal.toFixed(2)}
-                  </strong>
-                </div>
-              `
-
-              : ''
-          }
         </div>
+
       </div>
 
-      ${
-        people.map(p => {
-          const pct = grandTotal > 0
-            ? (totals[p.name] / grandTotal) * 100
-            : 0;
 
-          return `
-            <div class="sum-row">
+      ${renderReceiptBreakdown(result)}
 
-              <div class="sum-person">
 
-                <div class="sum-name">
+      ${people.length ? `
 
-                  <span
-                    class="sdot"
-                    style="
-                      background:${p.color};
-                      box-shadow:0 0 8px ${p.color}88
-                    "
-                  ></span>
+        <div class="participant-section-heading">
 
-                  ${esc(p.name)}
-                </div>
+          <span>Individual breakdown</span>
 
-                <div class="sum-amt">
-                  $${totals[p.name].toFixed(2)}
-                </div>
+          <button
+            type="button"
+            class="accordion-toggle-btn"
+            id="toggleExpenseSections"
+            onclick="toggleAllExpenseSections()"
+          >
+            Expand all
+          </button>
 
-              </div>
+        </div>
 
-              ${
-                grandTotal > 0
+        ${renderParticipantBreakdowns(result)}
 
-                  ? `
-                    <div class="pbar-bg">
+      ` : ''}
 
-                      <div
-                        class="pbar"
-                        style="
-                          width:${pct}%;
-                          background:${p.color};
-                          box-shadow:0 0 8px ${p.color}66
-                        "
-                      ></div>
 
-                    </div>
-                  `
+      <div class="expense-allocated-total">
 
-                  : ''
-              }
+        <span>Total allocated</span>
 
-            </div>
-          `;
-        }).join('')
-      }
+        <strong>
+          ${formatMoney(result.allocatedCents)}
+        </strong>
 
-      ${
-        grandTotal > 0
+      </div>
 
-          ? `
-            <div class="export-row">
 
-              <button
-                class="btn-copy"
-                onclick="copyToClipboard()"
-              >
-                📋 Copy for WhatsApp
-              </button>
+      ${items.length && people.length ? `
 
-              <button
-                class="btn-sw"
-                onclick="openSplitwise()"
-              >
-                ↗ Open in Splitwise
-              </button>
+        <div class="export-row">
 
-            </div>
-          `
+          <span class="export-coming-soon">
+            PDF export and sharing — Coming next
+          </span>
 
-          : ''
-      }
+        </div>
+
+      ` : ''}
 
     </div>
   `;
+
+  initializeExpenseAccordions();
 }
 
 // ── Application initialization ─────────────────────────────────
