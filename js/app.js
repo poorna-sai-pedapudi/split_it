@@ -496,6 +496,8 @@ async function scanReceipt() {
         id: nextId++,
         name: 'Tax',
         kind: 'tax',
+        taxMode: 'equal',
+        customTaxShares: null,
         price: Number(data.tax),
         qty: 1,
         who: people.map(p => p.name),
@@ -647,9 +649,37 @@ function normalizeAssignments() {
 
   items.forEach(it => {
     if (it.kind === 'tax') {
-      it.who = [...names];
-      it.lastWho = null;
-      return;
+
+    const previousNames = it.who || [];
+
+    const participantsChanged =
+        previousNames.length !== names.length ||
+        names.some(
+        name => !previousNames.includes(name)
+        );
+
+    it.who = [...names];
+    it.lastWho = null;
+
+    // Custom allocations must be reviewed
+    // when the participant list changes.
+
+    if (participantsChanged) {
+
+        it.customTaxShares = null;
+
+        if (it.taxMode === 'custom') {
+
+        toast(
+            'Participants changed. Review custom tax amounts.',
+            'err'
+        );
+
+        }
+
+    }
+
+    return;
     }
 
     it.who = (it.who || []).filter(
@@ -756,7 +786,12 @@ function toggleWho(itemId, personName) {
   if (!it) return;
 
   if (it.kind === 'tax') {
-    toast('Tax is shared equally among participants', 'err');
+
+    toast(
+        'Use the Tax Allocation section to divide tax.',
+        'err'
+    );
+
     return;
   } 
 
@@ -780,6 +815,16 @@ function toggleAll(itemId) {
   const it = getItem(itemId);
 
   if (!it) return;
+
+  if (it.kind === 'tax') {
+
+    toast(
+        'Use the Tax Allocation section to divide tax.',
+        'err'
+    );
+
+    return;
+  }
 
   const allOn = it.who.length === people.length;
 
@@ -975,16 +1020,42 @@ function renderItems() {
 
             ${qtyRow}
 
-            <div class="assign-row">
-              <span
-                class="all-chip${allOn ? ' on' : ''}"
-                data-all="${it.id}"
-              >
-                ALL
-              </span>
+            ${it.kind === 'tax' ? `
 
-              ${chips}
-            </div>
+                <div class="tax-item-note">
+
+                    Tax allocation:
+
+                    ${
+                    it.taxMode === 'proportional'
+
+                        ? 'Proportional'
+
+                        : it.taxMode === 'custom'
+
+                        ? 'Custom'
+
+                        : 'Equal split'
+                    }
+
+                </div>
+
+            ` : `
+
+                <div class="assign-row">
+
+                    <span
+                        class="all-chip${allOn ? ' on' : ''}"
+                        data-all="${it.id}"
+                    >
+                        ALL
+                    </span>
+
+                    ${chips}
+
+                </div>
+
+            `}
           </div>
 
           <div class="price-wrap">
@@ -1113,6 +1184,8 @@ function addManualItem() {
       : name.toLowerCase() === 'tip'
         ? 'tip'
         : 'product',
+    taxMode: 'equal',
+    customTaxShares: null,
     price: parseFloat(priceEl.value) || 0,
     qty: 1,
     who: people.map(p => p.name),
@@ -1174,11 +1247,22 @@ function renderBalanceProtocol(result) {
 
   if (!allocationBalanced) {
 
-    status = 'error';
-    title = 'Balance Disturbed';
+  status = 'error';
+  title = 'Balance Disturbed';
+
+  const allocationError =
+    result.allocationErrors?.[0];
+
+  if (allocationError) {
+
+    message = allocationError.message;
+
+  } else {
 
     message =
       'Some items are not fully assigned. Review the allocations.';
+
+  }
 
   } else if (
     hasReceiptTotal &&
@@ -1267,7 +1351,7 @@ function renderBalanceProtocol(result) {
         </h3>
 
         <p class="balance-message">
-          ${message}
+          ${esc(message)}
         </p>
 
       </div>
@@ -1751,12 +1835,621 @@ function updateAccordionToggleButton() {
 
 
 
-// ── Expense summary ────────────────────────────────────────────
+// ============================================================
+// SPLITFINITY — ADVANCED TAX ALLOCATION
+// ============================================================
+
+
+// ── Tax allocation method ────────────────────────────────────
+
+function setTaxMode(itemId, mode) {
+
+  const item = getItem(itemId);
+
+  if (!item || item.kind !== 'tax') return;
+
+  if (
+    !['equal', 'proportional', 'custom'].includes(mode)
+  ) {
+    return;
+  }
+
+  // Initialize custom allocation using equal shares.
+
+  if (mode === 'custom' && !item.customTaxShares) {
+
+    const taxCents = toCents(item.price);
+
+    item.customTaxShares = Object.create(null);
+
+    if (people.length && taxCents >= 0) {
+
+      const shares = splitEqually(
+        taxCents,
+        people.length
+      );
+
+      people.forEach((person, index) => {
+
+        item.customTaxShares[person.name] =
+          shares[index];
+
+      });
+
+    }
+
+  }
+
+  item.taxMode = mode;
+
+  renderItems();
+}
+
+
+// ── Validate and store custom tax amounts ─────────────────────
+
+function updateCustomTaxShare(
+  itemId,
+  personIndex,
+  value
+) {
+
+  const item = getItem(itemId);
+  const person = people[personIndex];
+
+  if (!item || item.kind !== 'tax' || !person) {
+    return;
+  }
+
+  if (!item.customTaxShares) {
+    item.customTaxShares = Object.create(null);
+  }
+
+  const input = String(value).trim();
+
+  let cents = null;
+
+  // Accept only non-negative monetary amounts
+  // with a maximum of two decimal places.
+
+  if (/^\d+(\.\d{1,2})?$/.test(input)) {
+
+    try {
+
+      cents = toCents(input);
+
+    } catch {
+
+      cents = null;
+
+    }
+
+  }
+
+  item.customTaxShares[person.name] = cents;
+
+  // Update financial results without replacing
+  // the input currently being edited.
+
+  renderSummary(true);
+}
+
+
+// ── Reset custom allocation to equal shares ───────────────────
+
+function resetCustomTaxShares(itemId) {
+
+  const item = getItem(itemId);
+
+  if (!item || item.kind !== 'tax') return;
+  if (!people.length) return;
+
+  const taxCents = toCents(item.price);
+
+  if (taxCents < 0) {
+
+    toast('Tax cannot be negative', 'err');
+
+    return;
+  }
+
+  const shares = splitEqually(
+    taxCents,
+    people.length
+  );
+
+  item.customTaxShares = Object.create(null);
+
+  people.forEach((person, index) => {
+
+    item.customTaxShares[person.name] =
+      shares[index];
+
+  });
+
+  item.taxMode = 'custom';
+
+  renderSummary();
+}
+
+
+// ── Read a participant's calculated tax share ─────────────────
+
+function getCalculatedTaxShare(
+  result,
+  personName,
+  itemId
+) {
+
+  const entries =
+    result.breakdown[personName] || [];
+
+  const entry = entries.find(
+    entry => entry.itemId === itemId
+  );
+
+  return entry ? entry.shareCents : 0;
+}
+
+
+// ── Calculate tax allocation status ───────────────────────────
+
+function getTaxAllocationStatus(item, result) {
+
+  const taxCents = toCents(item.price);
+
+  if (taxCents < 0) {
+
+    return {
+      valid: false,
+      allocatedCents: 0,
+      differenceCents: taxCents,
+      message: 'Tax cannot be negative.'
+    };
+
+  }
+
+  if (!people.length) {
+
+    return {
+      valid: false,
+      allocatedCents: 0,
+      differenceCents: taxCents,
+      message: 'Add participants first.'
+    };
+
+  }
+
+  const mode = item.taxMode || 'equal';
+
+  let allocatedCents = 0;
+  let valid = true;
+  let message = '';
+
+  if (mode === 'custom') {
+
+    const shares = people.map(person => {
+
+      return item.customTaxShares?.[person.name];
+
+    });
+
+    const validInputs = shares.every(
+      share =>
+        Number.isSafeInteger(share) &&
+        share >= 0
+    );
+
+    allocatedCents = shares.reduce(
+      (sum, share) => {
+
+        return sum + (
+          Number.isSafeInteger(share) && share >= 0
+            ? share
+            : 0
+        );
+
+      },
+      0
+    );
+
+    if (!validInputs) {
+
+      valid = false;
+
+      message =
+        'Enter a valid tax amount for every participant.';
+
+    } else {
+
+      const validation =
+        validateCustomAllocation(taxCents, shares);
+
+      valid = validation.isBalanced;
+
+      if (!valid) {
+
+        message = validation.differenceCents > 0
+
+          ? `${formatMoney(validation.differenceCents)} of tax remains unallocated.`
+
+          : `${formatMoney(Math.abs(validation.differenceCents))} of excess tax has been allocated.`;
+
+      }
+
+    }
+
+  } else {
+
+    allocatedCents = people.reduce(
+      (sum, person) => {
+
+        return sum + getCalculatedTaxShare(
+          result,
+          person.name,
+          item.id
+        );
+
+      },
+      0
+    );
+
+    valid = allocatedCents === taxCents;
+
+  }
+
+  const differenceCents =
+    taxCents - allocatedCents;
+
+  return {
+    valid,
+    allocatedCents,
+    differenceCents,
+
+    message: valid
+      ? 'Tax allocation complete.'
+      : message || 'Review your tax allocation.'
+  };
+}
+
+
+// ── Render tax allocation status ─────────────────────────────
+
+function renderTaxAllocationStatus(item, result) {
+
+  const status =
+    getTaxAllocationStatus(item, result);
+
+  return `
+
+    <div class="tax-status-row">
+
+      <span>Allocated tax</span>
+
+      <strong>
+        ${formatMoney(status.allocatedCents)}
+      </strong>
+
+    </div>
+
+    <div class="tax-status-row">
+
+      <span>Tax difference</span>
+
+      <strong class="${
+        status.valid
+          ? 'tax-valid'
+          : 'tax-invalid'
+      }">
+
+        ${formatMoney(status.differenceCents)}
+
+      </strong>
+
+    </div>
+
+    <div class="tax-status-message ${
+      status.valid
+        ? 'tax-valid'
+        : 'tax-invalid'
+    }">
+
+      ${status.valid ? '✓' : '⚠'}
+
+      ${esc(status.message)}
+
+    </div>
+
+  `;
+}
+
+
+// ── Refresh status without replacing custom inputs ────────────
+
+function refreshTaxAllocationStatus(result) {
+
+  const taxItems = items.filter(
+    item => item.kind === 'tax'
+  );
+
+  taxItems.forEach(item => {
+
+    const statusEl = document.getElementById(
+      `taxStatus-${item.id}`
+    );
+
+    if (statusEl) {
+
+      statusEl.innerHTML =
+        renderTaxAllocationStatus(item, result);
+
+    }
+
+  });
+}
+
+
+// ── Render complete tax allocation interface ──────────────────
+
+function renderTaxAllocation(result) {
+
+  const wrap = document.getElementById(
+    'taxAllocationWrap'
+  );
+
+  if (!wrap) return;
+
+  const taxItems = items.filter(
+    item => item.kind === 'tax'
+  );
+
+  if (!taxItems.length) {
+
+    wrap.innerHTML = '';
+
+    return;
+  }
+
+  wrap.innerHTML = `
+
+    <div class="card tax-allocation-card">
+
+      <div class="sec-label">
+
+        <span class="sec-num gold">05</span>
+
+        <span class="sec-tag">
+          Tax Allocation
+        </span>
+
+      </div>
+
+      ${taxItems.map(item => {
+
+        const mode = item.taxMode || 'equal';
+
+        const taxCents = toCents(item.price);
+
+        const subtotalCents = Object.values(
+          result.productSubtotals
+        ).reduce(
+          (sum, amount) => sum + amount,
+          0
+        );
+
+        return `
+
+          <section class="tax-allocation-block">
+
+            <div class="tax-overview">
+
+              <div class="tax-overview-box">
+
+                <span>Assigned items subtotal</span>
+
+                <strong>
+                  ${formatMoney(subtotalCents)}
+                </strong>
+
+              </div>
+
+              <div class="tax-overview-box">
+
+                <span>${esc(item.name)}</span>
+
+                <strong class="tax-highlight">
+                  ${formatMoney(taxCents)}
+                </strong>
+
+              </div>
+
+            </div>
+
+            <label class="tax-method-label"
+              for="taxMode-${item.id}">
+
+              How should tax be divided?
+
+            </label>
+
+            <select
+              class="tax-method-select"
+              id="taxMode-${item.id}"
+              onchange="setTaxMode(
+                ${item.id},
+                this.value
+              )"
+            >
+
+              <option value="equal"
+                ${mode === 'equal' ? 'selected' : ''}>
+                Equal split
+              </option>
+
+              <option value="proportional"
+                ${mode === 'proportional' ? 'selected' : ''}>
+                Proportional to spending
+              </option>
+
+              <option value="custom"
+                ${mode === 'custom' ? 'selected' : ''}>
+                Custom amounts
+              </option>
+
+            </select>
+
+            <p class="tax-method-description">
+
+              ${
+                mode === 'equal'
+
+                  ? 'Tax is divided equally among all participants.'
+
+                  : mode === 'proportional'
+
+                    ? 'Tax is divided according to each participant’s purchased item subtotal. If all spending is zero, tax is split equally.'
+
+                    : 'Enter the exact tax amount for each participant.'
+              }
+
+            </p>
+
+            <div class="tax-table-heading">
+
+              <span>Participant</span>
+
+              <span>Tax share</span>
+
+            </div>
+
+            ${people.map((person, index) => {
+
+              const subtotal =
+                result.productSubtotals[person.name] || 0;
+
+              const calculatedShare =
+                getCalculatedTaxShare(
+                  result,
+                  person.name,
+                  item.id
+                );
+
+              const customShare =
+                item.customTaxShares?.[person.name];
+
+              const customValue =
+                Number.isSafeInteger(customShare)
+
+                  ? fromCents(customShare).toFixed(2)
+
+                  : '';
+
+              return `
+
+                <div class="tax-person-row">
+
+                  <div class="tax-person-info">
+
+                    <span
+                      class="tax-person-dot"
+                      style="--person-color:${person.color}"
+                    ></span>
+
+                    <div>
+
+                      <div class="tax-person-name">
+                        ${esc(person.name)}
+                      </div>
+
+                      <div class="tax-person-subtotal">
+
+                        Subtotal:
+                        ${formatMoney(subtotal)}
+
+                      </div>
+
+                    </div>
+
+                  </div>
+
+                  ${mode === 'custom' ? `
+
+                    <div class="tax-input-wrap">
+
+                      <span>$</span>
+
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        class="tax-custom-input"
+                        value="${customValue}"
+                        placeholder="0.00"
+                        aria-label="Tax share for ${esc(person.name)}"
+                        oninput="updateCustomTaxShare(
+                          ${item.id},
+                          ${index},
+                          this.value
+                        )"
+                      />
+
+                    </div>
+
+                  ` : `
+
+                    <strong
+                      class="tax-share-amount"
+                      style="color:${person.color}"
+                    >
+
+                      ${formatMoney(calculatedShare)}
+
+                    </strong>
+
+                  `}
+
+                </div>
+
+              `;
+
+            }).join('')}
+
+            ${mode === 'custom' ? `
+
+              <button
+                type="button"
+                class="tax-reset-btn"
+                onclick="resetCustomTaxShares(${item.id})"
+              >
+                Reset to equal amounts
+              </button>
+
+            ` : ''}
+
+            <div
+              class="tax-status-panel"
+              id="taxStatus-${item.id}"
+              aria-live="polite"
+            >
+
+              ${renderTaxAllocationStatus(item, result)}
+
+            </div>
+
+          </section>
+
+        `;
+
+      }).join('')}
+
+    </div>
+
+  `;
+}
 
 
 // ── Expense summary ───────────────────────────────────────────
 
-function renderSummary() {
+function renderSummary(preserveTaxInputs = false) {
 
   const wrap = document.getElementById('summaryWrap');
 
@@ -1771,6 +2464,16 @@ function renderSummary() {
 
   // Calculate all amounts using the calculation engine.
   const result = calculateBill(items, people);
+
+  if (preserveTaxInputs) {
+
+  refreshTaxAllocationStatus(result);
+
+  } else {
+
+  renderTaxAllocation(result);
+
+  }
 
   const grandTotal = result.grandTotalCents;
 

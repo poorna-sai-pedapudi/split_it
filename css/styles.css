@@ -1326,3 +1326,342 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:15
   }
 
 }
+
+
+/* ============================================================
+   SPLITFINITY — ADVANCED TAX ALLOCATION
+   ============================================================ */
+
+.tax-allocation-card {
+  border-color: rgba(201, 165, 92, 0.25);
+}
+
+.tax-allocation-block {
+  padding-top: 4px;
+}
+
+.tax-allocation-block + .tax-allocation-block {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+
+/* Tax overview */
+
+.tax-overview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.tax-overview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  padding: 15px;
+  min-width: 0;
+
+  background: rgba(255, 255, 255, 0.025);
+
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.tax-overview-box span {
+  color: var(--text-mid);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.tax-overview-box strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 21px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.tax-overview-box .tax-highlight {
+  color: #dfc58b;
+}
+
+
+/* Allocation method */
+
+.tax-method-label {
+  display: block;
+  margin-bottom: 8px;
+
+  color: var(--text-mid);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tax-method-select {
+  width: 100%;
+  padding: 13px;
+
+  color: var(--text);
+  background: #202331;
+
+  border: 1px solid var(--border);
+  border-radius: 10px;
+
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+.tax-method-select:focus-visible {
+  outline: 2px solid #c9a55c;
+}
+
+.tax-method-description {
+  margin: 10px 0 20px;
+
+  color: var(--text-mid);
+  font-family: var(--mono);
+
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+
+/* Participant breakdown */
+
+.tax-table-heading {
+  display: flex;
+  justify-content: space-between;
+
+  padding-bottom: 10px;
+
+  color: var(--text-mid);
+  font-family: var(--mono);
+
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+
+  border-bottom: 1px solid var(--border);
+}
+
+.tax-person-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+
+  padding: 13px 0;
+
+  border-bottom: 1px solid var(--border);
+}
+
+.tax-person-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tax-person-dot {
+  width: 8px;
+  height: 8px;
+
+  border-radius: 50%;
+  flex-shrink: 0;
+
+  background: var(--person-color);
+
+  box-shadow:
+    0 0 8px var(--person-color);
+}
+
+.tax-person-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tax-person-subtotal {
+  margin-top: 4px;
+
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-mid);
+}
+
+.tax-share-amount {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+
+/* Custom tax inputs */
+
+.tax-input-wrap {
+  display: flex;
+  align-items: center;
+
+  width: 106px;
+  flex-shrink: 0;
+
+  padding: 0 10px;
+
+  background: rgba(255, 255, 255, 0.04);
+
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.tax-input-wrap:focus-within {
+  border-color: #c9a55c;
+}
+
+.tax-input-wrap span {
+  font-family: var(--mono);
+  color: var(--text-mid);
+  font-size: 12px;
+}
+
+.tax-custom-input {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 4px;
+
+  color: var(--text);
+  background: transparent;
+
+  border: none;
+  outline: none;
+
+  font-family: var(--mono);
+  font-size: 16px;
+  text-align: right;
+}
+
+
+/* Reset custom allocations */
+
+.tax-reset-btn {
+  display: block;
+
+  margin: 16px 0 0 auto;
+  padding: 10px 12px;
+
+  background: rgba(201, 165, 92, 0.06);
+  color: #dfc58b;
+
+  border: 1px solid rgba(201, 165, 92, 0.25);
+  border-radius: 8px;
+
+  font-family: var(--mono);
+  font-size: 10px;
+
+  cursor: pointer;
+}
+
+.tax-reset-btn:hover {
+  background: rgba(201, 165, 92, 0.13);
+}
+
+.tax-reset-btn:focus-visible {
+  outline: 2px solid #c9a55c;
+}
+
+
+/* Tax validation */
+
+.tax-status-panel {
+  margin-top: 18px;
+  padding: 14px;
+
+  background: rgba(255, 255, 255, 0.025);
+
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.tax-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  padding: 7px 0;
+
+  color: var(--text-mid);
+  font-size: 12px;
+}
+
+.tax-status-row strong {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.tax-status-panel .tax-valid {
+  color: #4ade80;
+}
+
+.tax-status-panel .tax-invalid {
+  color: #f87171;
+}
+
+.tax-status-message {
+  margin-top: 10px;
+  padding-top: 12px;
+
+  border-top: 1px solid var(--border);
+
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.tax-item-note {
+  padding-top: 7px;
+
+  color: #c9a55c;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+
+/* Mobile responsiveness */
+
+@media (max-width: 480px) {
+
+  .tax-overview-box {
+    padding: 12px;
+  }
+
+  .tax-overview-box strong {
+    font-size: 18px;
+  }
+
+  .tax-person-name {
+    font-size: 13px;
+  }
+
+  .tax-share-amount {
+    font-size: 14px;
+  }
+
+  .tax-method-select {
+    font-size: 16px;
+  }
+
+  .tax-input-wrap {
+    width: 96px;
+  }
+
+}
