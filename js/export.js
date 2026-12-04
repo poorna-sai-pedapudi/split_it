@@ -753,6 +753,8 @@ function exportExpensePDF() {
 
     if (!data) return;
 
+    Shell.bifrost();
+
     const doc = createExpensePDF(data);
 
     doc.save(getPDFFileName(data));
@@ -782,6 +784,10 @@ async function shareExpensePDF() {
     const data = getExportData();
 
     if (!data) return;
+
+    // Visual only and synchronous: the share sheet below still
+    // opens inside the same tap, as iOS requires.
+    Shell.bifrost();
 
     const doc = createExpensePDF(data);
 
@@ -868,10 +874,31 @@ function openSplitwise() {
 
 // ── Render export preferences ────────────────────────────────
 
+const REPORT_MODES = [
+  ['quick', 'Quick Summary'],
+  ['detailed', 'Detailed Report'],
+  ['custom', 'Custom Report']
+];
+
+const EXPORT_DOC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+
+
 function renderExportControls(result) {
 
+  const heading = `
+    <header class="plate-head">
+      <h2 class="plate-title">Export &amp; Share</h2>
+    </header>
+    <div class="bifrost-arch" aria-hidden="true"></div>
+  `;
+
   if (!items.length) {
-    return '';
+    return `
+      <section class="plate plate--bifrost">
+        ${heading}
+        <p class="empty-note">Add items and balance the bill to export a PDF.</p>
+      </section>
+    `;
   }
 
   const mode = exportPreferences.mode;
@@ -886,47 +913,76 @@ function renderExportControls(result) {
       result.grandTotalCents
     ).isBalanced;
 
-  const canExport =
-    people.length > 0 &&
-    result.isBalanced &&
-    receiptBalanced;
+  // Every reason export is blocked, each with a jump to the
+  // section that fixes it. Export needs all of them resolved.
+  const blockers = [];
+
+  if (!storeInfo.store.trim()) {
+    blockers.push(['Add a store name', 'missionDetails', 'Fix']);
+  }
+
+  if (!purchaseDate) {
+    blockers.push(['Add a valid purchase date', 'missionDetails', 'Fix']);
+  }
+
+  if (!people.length) {
+    blockers.push(['Add at least one participant', 'divide', 'Fix']);
+  }
+
+  if (!result.isBalanced) {
+    blockers.push(['Resolve item assignments or the tax allocation', 'balance', 'Review']);
+  }
+
+  if (!receiptBalanced) {
+    blockers.push(['Items do not match the receipt total', 'balance', 'Review']);
+  }
+
+  const canExport = blockers.length === 0;
 
   const disabled = canExport ? '' : 'disabled';
 
-  return `
-    <section class="pdf-export-panel">
+  const filename =
+    storeInfo.store.trim() && purchaseDate
+      ? getPDFFileName({ store: storeInfo.store, purchaseDate })
+      : null;
 
-      <div class="pdf-export-heading">
-        EXPORT &amp; SHARE
+  const toggle = (key, label) => `
+    <label class="toggle-row">
+      <span>${label}</span>
+      <input
+        type="checkbox"
+        ${exportPreferences[key] ? 'checked' : ''}
+        onchange="setExportPreference('${key}', this.checked)"
+      >
+      <span class="toggle" aria-hidden="true"></span>
+    </label>
+  `;
+
+  return `
+    <section class="plate plate--bifrost">
+
+      ${heading}
+
+      <div class="export-file${filename ? '' : ' is-missing'}">
+        ${EXPORT_DOC_ICON}
+        <span>${filename ? esc(filename) : 'Add a store name and purchase date'}</span>
       </div>
 
-      <label class="pdf-export-label" for="pdfReportMode">
-        Report format
-      </label>
+      <span class="field-label" id="reportFormatLabel">Report format</span>
 
-      <select
-        id="pdfReportMode"
-        class="pdf-report-select"
-        onchange="setExportMode(this.value)"
-      >
-        <option value="quick"
-          ${mode === 'quick' ? 'selected' : ''}>
-          Quick Summary
-        </option>
+      <div class="seg seg--report" role="radiogroup" aria-labelledby="reportFormatLabel">
+        ${REPORT_MODES.map(([value, label]) => `
+          <button
+            type="button"
+            role="radio"
+            aria-checked="${mode === value}"
+            class="${mode === value ? 'on' : ''}"
+            onclick="setExportMode('${value}')"
+          >${label}</button>
+        `).join('')}
+      </div>
 
-        <option value="detailed"
-          ${mode === 'detailed' ? 'selected' : ''}>
-          Detailed Report
-        </option>
-
-        <option value="custom"
-          ${mode === 'custom' ? 'selected' : ''}>
-          Custom Report
-        </option>
-      </select>
-
-      <p class="pdf-report-description">
-
+      <p class="report-note">
         ${
           mode === 'quick'
             ? 'Bill total and individual amounts.'
@@ -934,77 +990,53 @@ function renderExportControls(result) {
               ? 'Complete receipt and participant breakdowns.'
               : 'Choose additional information to include.'
         }
-
       </p>
 
       ${mode === 'custom' ? `
-
-        <div class="pdf-custom-options">
-
-          <label>
+        <div class="report-options">
+          <label class="toggle-row is-locked">
+            <span>Individual totals</span>
             <input type="checkbox" checked disabled>
-            Individual totals
+            <span class="toggle" aria-hidden="true"></span>
           </label>
-
-          <label>
-            <input
-              type="checkbox"
-              ${exportPreferences.receipt ? 'checked' : ''}
-              onchange="setExportPreference('receipt', this.checked)"
-            >
-            All receipt items
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              ${exportPreferences.individual ? 'checked' : ''}
-              onchange="setExportPreference('individual', this.checked)"
-            >
-            Individual item breakdowns
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              ${exportPreferences.balance ? 'checked' : ''}
-              onchange="setExportPreference('balance', this.checked)"
-            >
-            Balance Protocol details
-          </label>
-
+          ${toggle('receipt', 'All receipt items')}
+          ${toggle('individual', 'Individual item breakdowns')}
+          ${toggle('balance', 'Balance Protocol details')}
         </div>
-
       ` : ''}
 
       ${!canExport ? `
-
-        <div class="pdf-export-warning">
-          Resolve balance or assignment issues before exporting.
+        <div class="export-warning" role="status">
+          <span>Before exporting:</span>
+          <ul class="export-blockers">
+            ${blockers.map(([text, target, action]) => `
+              <li>
+                <span>${text}</span>
+                <button type="button" class="link-btn" onclick="goTo('${target}', this)">${action}</button>
+              </li>
+            `).join('')}
+          </ul>
         </div>
-
       ` : ''}
 
-      <div class="pdf-action-grid">
+      <div class="export-actions">
 
         <button
           type="button"
-          class="pdf-action-btn pdf-download-btn"
+          class="btn btn-primary export-btn"
           onclick="exportExpensePDF()"
           ${disabled}
         >
-          <span class="pdf-action-icon">↓</span>
           Export PDF
           <small>Save to device</small>
         </button>
 
         <button
           type="button"
-          class="pdf-action-btn pdf-share-btn"
+          class="btn btn-bifrost export-btn"
           onclick="shareExpensePDF()"
           ${disabled}
         >
-          <span class="pdf-action-icon">↗</span>
           Share PDF
           <small>WhatsApp and more</small>
         </button>
@@ -1013,7 +1045,7 @@ function renderExportControls(result) {
 
       <button
         type="button"
-        class="pdf-splitwise-btn"
+        class="btn btn-ghost export-splitwise"
         onclick="openSplitwise()"
         ${disabled}
       >

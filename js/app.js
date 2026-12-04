@@ -1,15 +1,21 @@
 
+// ============================================================
+// SPLITFINITY — APPLICATION
+// State, receipt scanning, participants, items, tax allocation,
+// the Balance Protocol and the expense summary.
+// Money is calculated by calculations.js in integer cents.
+// ============================================================
+
+
 // ── State ──────────────────────────────────────────────────────
 let uploads = [];
 let uploadMode = 'none';
 
 let people = [
-  { name: 'Syed', color: '#f97316' },
-  { name: 'Nitheesh', color: '#38bdf8' },
-  { name: 'Harish', color: '#a3e636' },
-  { name: 'Divya', color: '#fbbf24' },
-  { name: 'Subham', color: '#c084fc' },
-  { name: 'Mouli', color: '#f472b6' }
+  { name: 'Divya', color: '#FFD84B' },
+  { name: 'Harish', color: '#41E58A' },
+  { name: 'Mouli', color: '#FF5151' },
+  { name: 'Nitheesh', color: '#499BFF' }
 ];
 
 let items = [];
@@ -27,15 +33,32 @@ let purchaseDate = '';
 let manualStoreName = false;
 
 const COLORS = [
-  '#f97316',
-  '#38bdf8',
-  '#a3e635',
-  '#fbbf24',
-  '#c084fc',
-  '#f472b6',
-  '#34d399',
-  '#fb7185'
+  '#FF963D', // Orange
+  '#499BFF', // Blue
+  '#41E58A', // Green
+  '#FFD84B', // Yellow
+  '#B76AFF', // Purple
+  '#FF5151', // Red
+
+  // Additional participants
+  '#22D3EE',
+  '#F472B6'
 ];
+
+
+// ── Interface state (visual only) ──────────────────────────────
+let justAddedPerson = null;
+let freshItemIds = new Set();
+let assembleNextRender = false;
+let scanTicker = 0;
+
+// True while a scan request is in flight. Uploads, clearing and
+// scanning are locked until it settles, so one request at a time.
+let scanning = false;
+
+let lastBalanceStatus = 'idle';
+let pendingIgnition = false;
+
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -48,12 +71,16 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
+function byId(id) {
+  return document.getElementById(id);
+}
+
 function getItem(id) {
   return items.find(x => x.id === id);
 }
 
 function toast(msg, type = '') {
-  const el = document.getElementById('toast');
+  const el = byId('toast');
 
   el.textContent = msg;
   el.className = `toast ${type} show`;
@@ -64,6 +91,21 @@ function toast(msg, type = '') {
     el.className = 'toast';
   }, 3200);
 }
+
+// Participant colour variables for chips, cards and bars.
+function personVars(person) {
+  const c = person.color;
+  return `--pc:${c};--pc-soft:${c}29;--pc-line:${c}73;--pc-glow:${c}2e`;
+}
+
+const ICONS = {
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v4h4M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 8h6M9 12h6M9 16h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  chevron: '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  infinity: '<svg viewBox="0 0 48 24" aria-hidden="true"><path d="M24 12c-4-5.4-8-8-12-8a8 8 0 0 0 0 16c4 0 8-2.6 12-8zm0 0c4 5.4 8 8 12 8a8 8 0 0 0 0-16c-4 0-8 2.6-12 8z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>'
+};
 
 
 
@@ -148,13 +190,8 @@ function updateStoreName(value) {
 
 function updatePurchaseDate(value) {
 
-  const error = document.getElementById(
-    'purchaseDateError'
-  );
-
-  const calendar = document.getElementById(
-    'purchaseCalendar'
-  );
+  const error = byId('purchaseDateError');
+  const calendar = byId('purchaseCalendar');
 
   const parsedDate = parsePurchaseDate(value);
 
@@ -184,9 +221,7 @@ function updatePurchaseDate(value) {
 
 function selectPurchaseDate(value) {
 
-  document.getElementById(
-    'purchaseDateInput'
-  ).value = formatPurchaseDate(value);
+  byId('purchaseDateInput').value = formatPurchaseDate(value);
 
   updatePurchaseDate(
     formatPurchaseDate(value)
@@ -196,9 +231,7 @@ function selectPurchaseDate(value) {
 
 function updateFilenamePreview() {
 
-  const preview = document.getElementById(
-    'pdfFilenamePreview'
-  );
+  const preview = byId('pdfFilenamePreview');
 
   if (!storeInfo.store.trim() || !purchaseDate) {
 
@@ -218,18 +251,53 @@ function updateFilenamePreview() {
 // ── File handling ──────────────────────────────────────────────
 
 function openPicker() {
-  document.getElementById('fileInput').click();
+  if (scanning) return;
+  byId('fileInput').click();
 }
 
-document.getElementById('fileInput').addEventListener(
-  'change',
-  async e => {
+function openCamera() {
+  if (scanning) return;
+  byId('cameraInput').click();
+}
+
+
+// Formats the scanner accepts. Some browsers (notably desktop
+// Chrome with iPhone HEIC photos) report an empty type, so the
+// file extension is used as a fallback.
+const UPLOAD_TYPES_BY_EXT = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  pdf: 'application/pdf'
+};
+
+const UPLOAD_TYPES = new Set(Object.values(UPLOAD_TYPES_BY_EXT));
+
+function resolveUploadType(file) {
+  let type = (file.type || '').toLowerCase();
+
+  if (type === 'image/jpg' || type === 'image/pjpeg') type = 'image/jpeg';
+  if (type === 'image/heic-sequence') type = 'image/heic';
+  if (type === 'image/heif-sequence') type = 'image/heif';
+
+  if (UPLOAD_TYPES.has(type)) return type;
+
+  const ext = String(file.name || '').split('.').pop().toLowerCase();
+
+  return UPLOAD_TYPES_BY_EXT[ext] || '';
+}
+
+['fileInput', 'cameraInput'].forEach(id => {
+  byId(id).addEventListener('change', async e => {
     await addFiles(Array.from(e.target.files || []));
     e.target.value = '';
-  }
-);
+  });
+});
 
-const dz = document.getElementById('dropZone');
+const dz = byId('dropZone');
 
 dz.addEventListener('dragover', e => {
   e.preventDefault();
@@ -260,13 +328,27 @@ async function toDataURL(file) {
 }
 
 async function addFiles(files) {
-  const pdfs = files.filter(
-    f => f.type === 'application/pdf'
-  );
+  if (scanning) {
+    toast('Please wait for the current scan to finish', 'err');
+    return;
+  }
 
-  const imgs = files.filter(
-    f => f.type !== 'application/pdf'
-  );
+  const typed = files.map(f => ({ file: f, type: resolveUploadType(f) }));
+  const rejected = typed.filter(t => !t.type);
+
+  if (rejected.length) {
+    toast(
+      `${rejected.length === 1 ? `"${rejected[0].file.name}" is` : `${rejected.length} files are`} not supported. Use JPG, PNG, WEBP, HEIC or PDF.`,
+      'err'
+    );
+  }
+
+  const pdfs = typed
+    .filter(t => t.type === 'application/pdf')
+    .map(t => t.file);
+
+  const imgs = typed
+    .filter(t => t.type && t.type !== 'application/pdf');
 
   if (pdfs.length && imgs.length) {
     toast('Upload images OR one PDF, not both', 'err');
@@ -311,13 +393,13 @@ async function addFiles(files) {
 
     uploadMode = 'images';
 
-    for (const f of imgs) {
+    for (const { file: f, type } of imgs) {
       const dataUrl = await toDataURL(f);
 
       uploads.push({
         name: f.name,
         b64: dataUrl.split(',')[1],
-        type: f.type || 'image/jpeg',
+        type,
         dataUrl,
         size: f.size || 0
       });
@@ -328,6 +410,8 @@ async function addFiles(files) {
 }
 
 function clearUploads() {
+  if (scanning) return;
+
   uploads = [];
   uploadMode = 'none';
 
@@ -335,6 +419,8 @@ function clearUploads() {
 }
 
 function removeUpload(i) {
+  if (scanning) return;
+
   uploads.splice(i, 1);
 
   if (!uploads.length) {
@@ -347,80 +433,102 @@ function removeUpload(i) {
 function renderUploads() {
   const has = uploads.length > 0;
 
-  document.getElementById('scanBtn').disabled = !has;
-  document.getElementById('clearBtn').disabled = !has;
+  byId('scanBtn').disabled = !has || scanning;
+  byId('clearBtn').disabled = !has || scanning;
+  byId('dropZone').setAttribute('aria-busy', scanning ? 'true' : 'false');
 
-  document.getElementById('queueMeta').textContent =
+  byId('queueMeta').textContent =
     !has
       ? ''
       : uploadMode === 'pdf'
         ? '1 PDF queued'
         : `${uploads.length} image(s) queued`;
 
-  const list = document.getElementById('fileList');
+  const list = byId('fileList');
+  const empty = byId('scanEmpty');
 
   if (!has) {
-    list.style.display = 'none';
+    list.hidden = true;
     list.innerHTML = '';
+    empty.hidden = false;
     return;
   }
 
-  list.style.display = 'flex';
+  empty.hidden = true;
+  list.hidden = false;
 
   list.innerHTML = uploads.map((u, i) => {
     const isPdf = u.type === 'application/pdf';
+    const isHeic = u.type === 'image/heic' || u.type === 'image/heif';
 
-    const thumb = isPdf
-      ? `<div class="thumb">📄</div>`
-      : `<div class="thumb">
-           <img src="${u.dataUrl}" alt="">
-         </div>`;
-
+    // Browsers without HEIC decoding cannot preview the photo;
+    // it still uploads, and a receipt icon stands in for it.
     return `
-      <div class="file-row">
-        <div class="file-left">
-          ${thumb}
-
-          <div>
-            <div class="fname">
-              ${esc(u.name)}
-            </div>
-
-            <div class="fmeta">
-              ${isPdf ? 'PDF' : 'IMG'} ·
-              ${(u.size / 1024).toFixed(0)} KB
-            </div>
-          </div>
+      <div class="file-tile">
+        <div class="file-thumb">
+          ${isPdf
+            ? ICONS.pdf
+            : `<img src="${u.dataUrl}" alt="" onerror="this.parentNode.classList.add('no-preview')"><span class="thumb-fallback">${ICONS.receipt}</span>`}
         </div>
-
-        <button
-          class="btn btn-ghost btn-sm"
-          onclick="removeUpload(${i})"
-        >
-          Remove
-        </button>
+        <span class="file-name">${esc(u.name)}</span>
+        <span class="file-size">${isPdf ? 'PDF' : isHeic ? 'HEIC' : 'IMG'} · ${(u.size / 1024).toFixed(0)} KB</span>
+        <button type="button" class="file-rm" aria-label="Remove ${esc(u.name)}" onclick="removeUpload(${i})"${scanning ? ' disabled' : ''}></button>
       </div>
     `;
-  }).join('');
+  }).join('') + (
+    uploadMode === 'images'
+      ? `<button type="button" class="file-add" onclick="openPicker()"${scanning ? ' disabled' : ''}>${ICONS.plus}<span>Add page</span></button>`
+      : ''
+  );
 }
+
 
 // ── Receipt scanning ───────────────────────────────────────────
 
+const SCAN_PHASES = [
+  'Reading the receipt…',
+  'Detecting items and prices…',
+  'Checking tax, tip and totals…',
+  'Assembling the resources…'
+];
+
 async function scanReceipt() {
+  // One request at a time: a second tap is ignored.
+  if (scanning) return;
+
   if (!uploads.length) {
     toast('Add a receipt first', 'err');
     return;
   }
 
-  const btn = document.getElementById('scanBtn');
-  const st = document.getElementById('scanSt');
+  scanning = true;
+  renderUploads();
+
+  const btn = byId('scanBtn');
+  const label = btn.querySelector('.btn-scan-label');
+  const st = byId('scanSt');
+  const portal = byId('dropZone');
 
   btn.disabled = true;
+  btn.classList.add('is-busy');
+  label.textContent = 'Scanning…';
 
-  st.innerHTML =
-    '<span class="spinner"></span>Asking Gemini…';
+  portal.classList.remove('scan-done', 'scan-fail');
+  portal.classList.add('is-scanning');
+
+  // Status text follows the real request and stops with it.
+  let phase = 0;
 
   st.className = 'scan-st';
+  st.innerHTML = `<span class="scan-progress">${SCAN_PHASES[0]}</span>`;
+
+  clearInterval(scanTicker);
+
+  scanTicker = setInterval(() => {
+    phase = Math.min(phase + 1, SCAN_PHASES.length - 1);
+    const progress = st.querySelector('.scan-progress');
+    if (progress) progress.textContent = SCAN_PHASES[phase];
+  }, 1800);
 
   try {
     let endpoint;
@@ -458,7 +566,7 @@ async function scanReceipt() {
       body: JSON.stringify(payload)
     });
 
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       throw new Error(
@@ -521,20 +629,36 @@ async function scanReceipt() {
       });
     }
 
-    document.getElementById(
-    'storeNameInput'
-    ).value = storeInfo.store;
+    byId('storeNameInput').value = storeInfo.store;
 
     updateFilenamePreview();
+
+    assembleNextRender = true;
 
     renderStoreStrip();
     renderItems();
 
-    st.textContent = `✓ ${items.length} items found`;
-    st.className = 'scan-st ok';
+    const productCount = items.filter(
+      it => (it.kind || 'product') === 'product'
+    ).length;
+
+    st.className = 'scan-st';
+    st.innerHTML = `
+      <div class="scan-result">
+        <div>
+          <strong>${productCount} item${productCount === 1 ? '' : 's'} found</strong>
+          <span>${storeInfo.total
+            ? `Receipt total ${formatMoney(toCents(storeInfo.total))}`
+            : 'No receipt total detected'}</span>
+        </div>
+        <button type="button" class="btn btn-ghost" onclick="goTo('divide', this)">Divide →</button>
+      </div>
+    `;
+
+    Shell.restart(portal, 'scan-done');
 
     toast(
-      `Scanned ${items.length} items!`,
+      'Receipt acquired. The resources are ready to divide.',
       'ok2'
     );
 
@@ -542,107 +666,167 @@ async function scanReceipt() {
     st.textContent = `✕ ${e.message}`;
     st.className = 'scan-st err';
 
+    Shell.restart(portal, 'scan-fail');
+
     toast(e.message, 'err');
 
   } finally {
-    btn.disabled = false;
+    clearInterval(scanTicker);
+
+    portal.classList.remove('is-scanning');
+
+    scanning = false;
+
+    btn.classList.remove('is-busy');
+    label.textContent = 'Scan receipt';
+
+    // Restores the scan, clear, remove and add-page controls.
+    renderUploads();
   }
 }
+
 
 // ── Store information ──────────────────────────────────────────
 
 function renderStoreStrip() {
-  const el = document.getElementById('storeStrip');
+  const el = byId('storeStrip');
   const s = storeInfo;
 
   if (!s.store && !s.total) {
-    el.style.display = 'none';
+    el.hidden = true;
+    el.innerHTML = '';
     return;
   }
 
   const parts = [];
 
-  if (s.store) {
-    parts.push(`
-      <span class="sl">STORE</span>
-      <span class="sv">${esc(s.store)}</span>
-    `);
-  }
+  if (s.store) parts.push(['Store', esc(s.store), '']);
+  if (s.total) parts.push(['Receipt total', `$${s.total.toFixed(2)}`, '']);
+  if (s.tax) parts.push(['Tax', `$${s.tax.toFixed(2)}`, '']);
+  if (s.discount) parts.push(['Saved', `$${s.discount.toFixed(2)}`, 'hud-stat--good']);
+  if (s.tip) parts.push(['Tip', `$${s.tip.toFixed(2)}`, '']);
 
-  if (s.total) {
-    parts.push(`
-      <span class="sl">TOTAL</span>
-      <span class="sv">$${s.total.toFixed(2)}</span>
-    `);
-  }
+  el.innerHTML = parts.map(([label, value, cls]) => `
+    <div class="hud-stat ${cls}">
+      <span>${label}</span>
+      <strong>${value}</strong>
+    </div>
+  `).join('');
 
-  if (s.tax) {
-    parts.push(`
-      <span class="sl">TAX</span>
-      <span class="sv">$${s.tax.toFixed(2)}</span>
-    `);
-  }
-
-  if (s.discount) {
-    parts.push(`
-      <span class="sl">SAVED</span>
-
-      <span class="sv" style="color:var(--green)">
-        $${s.discount.toFixed(2)}
-      </span>
-    `);
-  }
-
-  if (s.tip) {
-    parts.push(`
-      <span class="sl">TIP</span>
-      <span class="sv">$${s.tip.toFixed(2)}</span>
-    `);
-  }
-
-  el.innerHTML = parts.join(
-    '<span class="sdiv"></span>'
-  );
-
-  el.style.display = 'flex';
+  el.hidden = false;
 }
+
 
 // ── Participants ───────────────────────────────────────────────
 
 function addPerson() {
-  const inp = document.getElementById('personInput');
+
+  const inp = byId('personInput');
 
   const name = inp.value.trim();
 
   if (!name) return;
 
+  // Prevent duplicate participants.
+
   if (
-    people.find(
+    people.some(
       p => p.name.toLowerCase() === name.toLowerCase()
     )
   ) {
+
+    toast('This participant is already in the squad', 'err');
+
     return;
+
   }
+
+  // Identify colors already assigned.
+
+  const usedColors = new Set(
+    people.map(p => p.color)
+  );
+
+  // Preserve preferred colors for our regular participants.
+
+  const preferredColors = {
+    divya: '#FFD84B',
+    harish: '#41E58A',
+    mouli: '#FF5151',
+    nitheesh: '#499BFF',
+    subham: '#B76AFF',
+    syed: '#FF963D'
+  };
+
+  const key = name.toLowerCase();
+
+  const preferred = Object.prototype.hasOwnProperty.call(
+    preferredColors,
+    key
+  )
+    ? preferredColors[key]
+    : null;
+
+  const color =
+    (preferred && !usedColors.has(preferred)
+      ? preferred
+      : null)
+    || COLORS.find(c => !usedColors.has(c))
+    || COLORS[people.length % COLORS.length];
 
   people.push({
     name,
-    color: COLORS[people.length % COLORS.length]
+    color
   });
+
+  // Maintain alphabetical order.
+
+  people.sort((a, b) =>
+    a.name.localeCompare(
+      b.name,
+      'en',
+      { sensitivity: 'base' }
+    )
+  );
 
   inp.value = '';
 
+  justAddedPerson = name;
+
   normalizeAssignments();
   renderPeople();
   renderItems();
+
+  toast(`${name} has joined the squad`, 'ok2');
+
 }
 
+
+// The departing participant turns to dust before the list updates.
 function removePerson(i) {
-  people.splice(i, 1);
+  const person = people[i];
 
-  normalizeAssignments();
-  renderPeople();
-  renderItems();
+  if (!person) return;
+
+  const el = document.querySelector(
+    `.squad-member[data-person-index="${i}"]`
+  );
+
+  Shell.snap(el, () => {
+    const index = people.findIndex(
+      p => p.name === person.name
+    );
+
+    if (index === -1) return;
+
+    people.splice(index, 1);
+
+    normalizeAssignments();
+    renderPeople();
+    renderItems();
+  });
 }
+
 
 function normalizeAssignments() {
   const names = people.map(p => p.name);
@@ -696,39 +880,53 @@ function normalizeAssignments() {
   });
 }
 
+
 function renderPeople() {
-  const el = document.getElementById('peoplePills');
 
-  el.innerHTML = '';
+  const el = byId('peoplePills');
 
-  people.forEach((p, i) => {
-    const d = document.createElement('div');
+  byId('squadCount').textContent =
+    people.length ? `· ${people.length}` : '';
 
-    d.className = 'p-chip';
-    d.style.background = p.color + '14';
+  if (!people.length) {
+    el.innerHTML = '<p class="empty-note">Add at least one participant to split the bill.</p>';
+    return;
+  }
 
-    d.innerHTML = `
-      <span
-        class="pdot"
-        style="
-          background:${p.color};
-          box-shadow:0 0 6px ${p.color}88
-        "
-      ></span>
-
-      <span>${esc(p.name)}</span>
-
+  el.innerHTML = people.map((p, i) => `
+    <div
+      class="squad-member${p.name === justAddedPerson ? ' is-new' : ''}"
+      style="${personVars(p)}"
+      data-person-index="${i}"
+    >
+      ${Gem.html(p.color, { size: 'md', live: true, seed: p.name })}
+      <span class="squad-name">${esc(p.name)}</span>
       <button
-        class="p-rm"
+        type="button"
+        class="squad-rm"
+        aria-label="Remove ${esc(p.name)}"
         onclick="removePerson(${i})"
-      >
-        ✕
-      </button>
-    `;
+      ></button>
+    </div>
+  `).join('');
 
-    el.appendChild(d);
-  });
+  if (justAddedPerson) {
+    const added = el.querySelector('.squad-member.is-new');
+
+    if (added) {
+      Gem.pulse(added.querySelector('.gem'));
+
+      el.scrollTo({
+        left: added.offsetLeft - el.clientWidth / 2 + added.clientWidth / 2,
+        behavior: Shell.reduceMotion() ? 'auto' : 'smooth'
+      });
+    }
+
+    justAddedPerson = null;
+  }
+
 }
+
 
 // ── Quantity-based item splitting ──────────────────────────────
 
@@ -770,6 +968,8 @@ function splitItem(itemId) {
 
     items.splice(idx, 1, ...rows);
 
+    rows.forEach(row => freshItemIds.add(row.id));
+
     renderItems();
 
     toast(
@@ -777,6 +977,7 @@ function splitItem(itemId) {
         'ok2'
     );
     }
+
 
 // ── Item assignment toggles ────────────────────────────────────
 
@@ -793,7 +994,7 @@ function toggleWho(itemId, personName) {
     );
 
     return;
-  } 
+  }
 
   const idx = it.who.indexOf(personName);
 
@@ -853,11 +1054,31 @@ function toggleAll(itemId) {
   renderSummary();
 }
 
+
+// Energy strip: one segment per participant sharing the item.
+function stripGradient(it) {
+  const colors = people
+    .filter(p => (it.who || []).includes(p.name))
+    .map(p => p.color);
+
+  if (!colors.length) return 'var(--line-3)';
+  if (colors.length === 1) return colors[0];
+
+  const step = 100 / colors.length;
+
+  return `linear-gradient(180deg, ${colors.map((c, i) =>
+    `${c} ${(i * step).toFixed(1)}% ${((i + 1) * step).toFixed(1)}%`
+  ).join(', ')})`;
+}
+
+
+// Update one item's chips in place, so only the stones that
+// change state light up, without re-rendering the list.
 function updateItemChips(itemId) {
   const it = getItem(itemId);
 
   const card = document.querySelector(
-    `.item-card[data-id="${itemId}"]`
+    `.item[data-id="${itemId}"]`
   );
 
   if (!it || !card) return;
@@ -867,71 +1088,57 @@ function updateItemChips(itemId) {
   const ac = card.querySelector('[data-all]');
 
   if (ac) {
-    ac.className =
-      `all-chip${allOn ? ' on' : ''}`;
+    const wasAllOn = ac.classList.contains('on');
+
+    ac.classList.toggle('on', allOn);
+    ac.setAttribute('aria-pressed', String(allOn));
+
+    if (allOn && !wasAllOn && !Shell.reduceMotion()) {
+      Shell.restart(ac, 'sweep');
+    }
   }
 
   card.querySelectorAll(
     '.a-chip[data-person]'
   ).forEach(chip => {
-    const pName = chip.dataset.person;
+    const on = it.who.includes(chip.dataset.person);
+    const was = chip.classList.contains('on');
+    const gem = chip.querySelector('.gem');
 
-    const p = people.find(
-      x => x.name === pName
-    );
+    chip.classList.toggle('on', on);
+    chip.setAttribute('aria-pressed', String(on));
 
-    if (!p) return;
+    Gem.setOn(gem, on);
 
-    const on = it.who.includes(pName);
-
-    chip.className =
-      `a-chip${on ? ' on' : ''}`;
-
-    chip.style.borderColor =
-      on ? p.color + '60' : '';
-
-    chip.style.background =
-      on ? p.color + '18' : '';
-
-    chip.style.color =
-      on ? 'var(--text)' : '';
-
-    const dot = chip.querySelector('.cdot');
-
-    if (dot) {
-      dot.style.background =
-        on ? p.color : 'var(--text-dim)';
-
-      dot.style.boxShadow =
-        on ? `0 0 5px ${p.color}88` : 'none';
-    }
+    if (on && !was) Gem.pulse(gem);
   });
+
+  card.style.setProperty('--strip', stripGradient(it));
 }
+
 
 // ── Render receipt items ───────────────────────────────────────
 
 function renderItems() {
-  const el = document.getElementById('itemsList');
+  const el = byId('itemsList');
 
   if (!items.length) {
     el.innerHTML = `
-      <div
-        style="
-          font-size:12px;
-          color:var(--text-dim);
-          font-family:var(--mono);
-          padding:6px 0 10px
-        "
-      >
-        No items yet — scan a receipt or add manually below.
-      </div>
+      <p class="empty-note">
+        No items yet. Scan a receipt, or add items below.
+      </p>
     `;
+
+    freshItemIds.clear();
+    assembleNextRender = false;
 
     renderSummary();
     return;
   }
 
-  el.innerHTML = items.map(it => {
+  const assemble = assembleNextRender && !Shell.reduceMotion();
+
+  el.innerHTML = items.map((it, index) => {
     const allOn =
       it.who.length === people.length;
 
@@ -939,147 +1146,124 @@ function renderItems() {
       const on = it.who.includes(p.name);
 
       return `
-        <span
+        <button
+          type="button"
           class="a-chip${on ? ' on' : ''}"
           data-person="${esc(p.name)}"
           data-item="${it.id}"
-
-          style="${
-            on
-              ? `border-color:${p.color}60;
-                 background:${p.color}18;
-                 color:var(--text)`
-              : ''
-          }"
+          aria-pressed="${on}"
+          style="${personVars(p)}"
         >
-          <span
-            class="cdot"
-
-            style="
-              background:${
-                on ? p.color : 'var(--text-dim)'
-              };
-
-              box-shadow:${
-                on ? `0 0 5px ${p.color}88` : 'none'
-              }
-            "
-          ></span>
-
+          ${Gem.html(p.color, { size: 'sm', on, seed: p.name })}
           ${esc(p.name)}
-        </span>
+        </button>
       `;
     }).join('');
 
+    const kindTag =
+      it.kind === 'tax'
+        ? '<span class="kind-tag">Tax</span>'
+        : it.kind === 'tip'
+          ? '<span class="kind-tag kind-tag--tip">Tip</span>'
+          : '';
+
     const qtyRow =
       it.qty > 1 && !it.splitChild
-
         ? `
-          <div class="item-meta">
-            <span class="qty-badge">
-              ×${it.qty}
-            </span>
-
-            <button
-              class="split-btn"
-              data-split="${it.id}"
-            >
-              ⋮ Split into ${it.qty}
-            </button>
-          </div>
+          <span class="qty-badge">×${it.qty}</span>
+          <button type="button" class="split-btn" data-split="${it.id}">
+            Split into ${it.qty}
+          </button>
         `
-
         : it.splitChild
-
-          ? `
-            <div class="split-label">
-              ↳ split row
-            </div>
-          `
-
+          ? '<span class="split-label">↳ split row</span>'
           : '';
+
+    const meta = kindTag || qtyRow
+      ? `<div class="item-meta">${kindTag}${qtyRow}</div>`
+      : '';
+
+    const taxModeLabel =
+      it.taxMode === 'proportional'
+        ? 'Proportional'
+        : it.taxMode === 'custom'
+          ? 'Custom'
+          : 'Equal split';
+
+    const assignment = it.kind === 'tax'
+      ? `
+        <div class="tax-note">
+          <span>Tax allocation: <strong>${taxModeLabel}</strong></span>
+          <button type="button" class="link-btn" data-tax-jump>Adjust</button>
+        </div>
+      `
+      : `
+        <div class="assign">
+          <button
+            type="button"
+            class="all-chip${allOn ? ' on' : ''}"
+            data-all="${it.id}"
+            aria-pressed="${allOn}"
+            aria-label="Assign to everyone"
+          >
+            ${ICONS.infinity} ALL
+          </button>
+          ${chips}
+        </div>
+      `;
+
+    const classes = ['item'];
+
+    if (it.splitChild) classes.push('is-split');
+    if (assemble) classes.push('assemble');
+    else if (freshItemIds.has(it.id) && !Shell.reduceMotion()) classes.push('is-fresh');
 
     return `
       <div
-        class="item-card"
+        class="${classes.join(' ')}"
         data-id="${it.id}"
+        style="--strip:${stripGradient(it)};--n:${Math.min(index, 20)}"
       >
-        <div class="item-grid">
-          <div>
-            <input
-              class="iname"
-              data-id="${it.id}"
-              value="${esc(it.name)}"
-
-              style="${
-                it.splitChild
-                  ? 'color:var(--text-mid);font-size:13px'
-                  : ''
-              }"
-            />
-
-            ${qtyRow}
-
-            ${it.kind === 'tax' ? `
-
-                <div class="tax-item-note">
-
-                    Tax allocation:
-
-                    ${
-                    it.taxMode === 'proportional'
-
-                        ? 'Proportional'
-
-                        : it.taxMode === 'custom'
-
-                        ? 'Custom'
-
-                        : 'Equal split'
-                    }
-
-                </div>
-
-            ` : `
-
-                <div class="assign-row">
-
-                    <span
-                        class="all-chip${allOn ? ' on' : ''}"
-                        data-all="${it.id}"
-                    >
-                        ALL
-                    </span>
-
-                    ${chips}
-
-                </div>
-
-            `}
-          </div>
+        <div class="item-top">
+          <input
+            class="iname"
+            data-id="${it.id}"
+            value="${esc(it.name)}"
+            aria-label="Item name"
+            autocomplete="off"
+          />
 
           <div class="price-wrap">
             <span class="sym">$</span>
-
             <input
               class="inp-price"
               type="number"
               step="0.01"
+              inputmode="decimal"
               data-id="${it.id}"
               value="${it.price.toFixed(2)}"
+              aria-label="Price of ${esc(it.name)}"
             />
           </div>
 
           <button
-            class="btn-icon"
+            type="button"
+            class="item-del"
             data-del="${it.id}"
+            aria-label="Delete ${esc(it.name)}"
           >
-            ✕
+            ${ICONS.trash}
           </button>
         </div>
+
+        ${meta}
+        ${assignment}
       </div>
     `;
   }).join('');
+
+  freshItemIds.clear();
+  assembleNextRender = false;
 
   // Update item names.
 
@@ -1114,9 +1298,10 @@ function renderItems() {
   renderSummary();
 }
 
+
 // ── Delegated item event handling ──────────────────────────────
 
-document.getElementById('itemsList').addEventListener(
+byId('itemsList').addEventListener(
   'click',
   function (e) {
 
@@ -1141,6 +1326,21 @@ document.getElementById('itemsList').addEventListener(
       return;
     }
 
+    const taxJump = e.target.closest('[data-tax-jump]');
+
+    if (taxJump) {
+      const target = byId('taxAllocation');
+
+      if (target) {
+        target.scrollIntoView({
+          behavior: Shell.reduceMotion() ? 'auto' : 'smooth',
+          block: 'start'
+        });
+      }
+
+      return;
+    }
+
     const pChip = e.target.closest(
       '.a-chip[data-person]'
     );
@@ -1156,28 +1356,52 @@ document.getElementById('itemsList').addEventListener(
   }
 );
 
+
 // ── Delete item ────────────────────────────────────────────────
 
 function deleteItem(id) {
-  items = items.filter(
-    x => x.id !== id
+  const card = document.querySelector(
+    `.item[data-id="${id}"]`
   );
 
-  renderItems();
+  const remove = () => {
+    items = items.filter(
+      x => x.id !== id
+    );
+
+    renderItems();
+  };
+
+  if (!card || Shell.reduceMotion()) {
+    remove();
+    return;
+  }
+
+  if (card.classList.contains('is-leaving')) return;
+
+  card.classList.add('is-leaving');
+
+  setTimeout(remove, 220);
 }
+
 
 // ── Manual item entry ──────────────────────────────────────────
 
 function addManualItem() {
-  const nameEl = document.getElementById('newItemName');
-  const priceEl = document.getElementById('newItemPrice');
+  const nameEl = byId('newItemName');
+  const priceEl = byId('newItemPrice');
 
   const name = nameEl.value.trim();
 
-  if (!name) return;
+  if (!name) {
+    nameEl.focus();
+    return;
+  }
+
+  const id = nextId++;
 
   items.push({
-    id: nextId++,
+    id,
     name,
     kind: name.toLowerCase() === 'tax'
       ? 'tax'
@@ -1193,6 +1417,8 @@ function addManualItem() {
     splitChild: false
   });
 
+  freshItemIds.add(id);
+
   nameEl.value = '';
   priceEl.value = '';
 
@@ -1200,12 +1426,25 @@ function addManualItem() {
 }
 
 
-// ── Balance Protocol ───────────────────────────────────────────
 
-function renderBalanceProtocol(result) {
+// ============================================================
+// SPLITFINITY — THE BALANCE PROTOCOL
+// The verification logic is unchanged from the original card.
+// The engine markup is permanent, so its animations only run
+// when the status actually changes.
+// ============================================================
+
+function getBalanceState(result) {
 
   if (!items.length && !storeInfo.total) {
-    return '';
+    return {
+      status: 'idle',
+      title: 'Awaiting Resources',
+      message: 'Scan a receipt or add items to begin.',
+      issues: [],
+      delta: null,
+      ledger: []
+    };
   }
 
   const {
@@ -1239,199 +1478,256 @@ function renderBalanceProtocol(result) {
     isBalanced &&
     unassignedItems.length === 0;
 
+  const receiptDifference = receiptValidation
+    ? receiptValidation.differenceCents
+    : null;
+
+  const receiptMessage =
+    receiptDifference === null || receiptDifference === 0
+      ? ''
+      : receiptDifference > 0
+        ? `${formatMoney(receiptDifference)} is missing from the calculated bill.`
+        : `${formatMoney(Math.abs(receiptDifference))} exceeds the original receipt total.`;
+
+  // Every problem found, so nothing useful is hidden.
+  const errors = result.allocationErrors || [];
+  const errorItemIds = new Set(errors.map(error => error.itemId));
+
+  const issues = [
+    ...errors.map(error => error.message),
+    ...unassignedItems
+      .filter(item => !errorItemIds.has(item.id))
+      .map(item => `${item.name || 'An item'} is not assigned to anyone.`),
+    ...(receiptMessage ? [receiptMessage] : [])
+  ];
+
   let status;
   let title;
   let message;
+  let delta = null;
 
   // Determine the overall balance status.
 
   if (!allocationBalanced) {
 
-  status = 'error';
-  title = 'Balance Disturbed';
+    status = 'disturbed';
+    title = 'Balance Disturbed';
 
-  const allocationError =
-    result.allocationErrors?.[0];
+    const allocationError = errors[0];
 
-  if (allocationError) {
+    if (allocationError) {
 
-    message = allocationError.message;
+      message = allocationError.message;
 
-  } else {
+      if (
+        Number.isSafeInteger(allocationError.differenceCents) &&
+        allocationError.differenceCents !== 0
+      ) {
+        delta = {
+          cents: Math.abs(allocationError.differenceCents),
+          label: allocationError.differenceCents > 0
+            ? 'of tax is not allocated'
+            : 'of tax is allocated twice'
+        };
+      }
 
-    message =
-      'Some items are not fully assigned. Review the allocations.';
+    } else {
 
-  }
+      message =
+        'Some items are not fully assigned. Review the allocations.';
+
+    }
+
+    if (!delta && result.unassignedCents) {
+      delta = {
+        cents: Math.abs(result.unassignedCents),
+        label: 'is not assigned to anyone'
+      };
+    }
 
   } else if (
     hasReceiptTotal &&
     !receiptBalanced
   ) {
 
-    status = 'error';
+    status = 'disturbed';
     title = 'Balance Disturbed';
+    message = receiptMessage;
 
-    const difference =
-      receiptValidation.differenceCents;
-
-    message = difference > 0
-      ? `${formatMoney(difference)} is missing from the calculated bill.`
-      : `${formatMoney(Math.abs(difference))} exceeds the original receipt total.`;
+    delta = {
+      cents: Math.abs(receiptDifference),
+      label: receiptDifference > 0
+        ? 'missing compared with the receipt total'
+        : 'more than the receipt total'
+    };
 
   } else if (hasReceiptTotal) {
 
     status = 'balanced';
     title = 'Perfectly Balanced';
-
-    message =
-      'As all bills should be.';
+    message = 'As all bills should be.';
 
   } else {
 
-    status = 'neutral';
+    // Allocations balance, but there is no receipt to verify.
+    status = 'manual';
     title = 'Allocations Balanced';
-
     message =
-      'All items are allocated. No original receipt total is available.';
+      'Every expense is allocated. No original receipt total is available to verify against.';
 
   }
 
-  const receiptDifference = receiptValidation
-    ? receiptValidation.differenceCents
-    : null;
-
-  const stoneColors = [
-    '#499BFF',
-    '#FFD84B',
-    '#FF5151',
-    '#B76AFF',
-    '#41E58A',
-    '#FF963D'
+  const ledger = [
+    ['Original receipt total', hasReceiptTotal ? formatMoney(receiptTotalCents) : 'Not available', ''],
+    ['Calculated bill total', formatMoney(grandTotalCents), ''],
+    ['Participant allocations', formatMoney(allocatedCents), ''],
+    [
+      'Receipt difference',
+      receiptDifference === null ? 'N/A' : formatMoney(receiptDifference),
+      receiptDifference === null ? '' : receiptDifference === 0 ? 'is-good' : 'is-bad',
+      'divider'
+    ],
+    ['Allocation difference', formatMoney(differenceCents), differenceCents === 0 ? 'is-good' : 'is-bad'],
+    ['Unassigned items', String(unassignedItems.length), unassignedItems.length === 0 ? 'is-good' : 'is-bad']
   ];
 
-  return `
-    <section class="balance-protocol ${status}">
-
-      <div class="balance-header">
-
-        <span class="balance-label">
-          ∞ THE BALANCE PROTOCOL
-        </span>
-
-        <span class="balance-status">
-          ${status === 'balanced'
-            ? 'VERIFIED'
-            : status === 'error'
-              ? 'REVIEW'
-              : 'MANUAL'}
-        </span>
-
-      </div>
-
-      <div class="balance-core">
-
-        <div class="balance-symbol">
-          ∞
-        </div>
-
-        <div class="infinity-stones">
-
-          ${stoneColors.map(color => `
-            <span
-              class="infinity-stone"
-              style="--stone-color:${color}"
-            ></span>
-          `).join('')}
-
-        </div>
-
-        <h3 class="balance-title">
-          ${title}
-        </h3>
-
-        <p class="balance-message">
-          ${esc(message)}
-        </p>
-
-      </div>
-
-      <div class="balance-details">
-
-        <div class="balance-row">
-          <span>Original receipt total</span>
-          <strong>
-            ${hasReceiptTotal
-              ? formatMoney(receiptTotalCents)
-              : 'Not available'}
-          </strong>
-        </div>
-
-        <div class="balance-row">
-          <span>Calculated bill total</span>
-          <strong>
-            ${formatMoney(grandTotalCents)}
-          </strong>
-        </div>
-
-        <div class="balance-row">
-          <span>Participant allocations</span>
-          <strong>
-            ${formatMoney(allocatedCents)}
-          </strong>
-        </div>
-
-        <div class="balance-row balance-divider">
-          <span>Receipt difference</span>
-
-          <strong class="${
-            receiptDifference === null
-              ? ''
-              : receiptDifference === 0
-                ? 'balance-positive'
-                : 'balance-negative'
-          }">
-
-            ${receiptDifference === null
-              ? 'N/A'
-              : formatMoney(receiptDifference)}
-
-          </strong>
-        </div>
-
-        <div class="balance-row">
-          <span>Allocation difference</span>
-
-          <strong class="${
-            differenceCents === 0
-              ? 'balance-positive'
-              : 'balance-negative'
-          }">
-
-            ${formatMoney(differenceCents)}
-
-          </strong>
-        </div>
-
-        <div class="balance-row">
-          <span>Unassigned items</span>
-
-          <strong class="${
-            unassignedItems.length === 0
-              ? 'balance-positive'
-              : 'balance-negative'
-          }">
-
-            ${unassignedItems.length}
-
-          </strong>
-        </div>
-
-      </div>
-
-    </section>
-  `;
+  return { status, title, message, issues, delta, ledger };
 }
+
+
+const BALANCE_BADGES = {
+  idle: 'Standby',
+  balanced: 'Verified',
+  manual: 'Unverified',
+  disturbed: 'Review'
+};
+
+const BALANCE_LABELS = {
+  idle: 'Standby',
+  balanced: 'Balanced',
+  manual: 'Manual',
+  disturbed: 'Disturbed'
+};
+
+
+function applyBalanceState(state) {
+
+  const bp = byId('balanceProtocol');
+
+  if (!bp) return;
+
+  const previous = lastBalanceStatus;
+  const next = state.status;
+
+  ['idle', 'balanced', 'manual', 'disturbed'].forEach(status => {
+    bp.classList.toggle(`bp--${status}`, status === next);
+  });
+
+  byId('bpBadge').textContent = BALANCE_BADGES[next];
+  byId('bpTitle').textContent = state.title;
+  byId('bpSub').textContent = state.message;
+
+  // The discrepancy, stated plainly.
+  const deltaEl = byId('bpDelta');
+
+  if (next === 'disturbed' && state.delta) {
+    deltaEl.innerHTML = `
+      <strong>${formatMoney(state.delta.cents)}</strong>
+      <span>${esc(state.delta.label)}</span>
+    `;
+    deltaEl.hidden = false;
+  } else {
+    deltaEl.hidden = true;
+  }
+
+  const issuesEl = byId('bpIssues');
+  const extraIssues = state.issues.filter(issue => issue !== state.message);
+
+  if (next === 'disturbed' && extraIssues.length) {
+    issuesEl.innerHTML = extraIssues.map(issue => `<li>${esc(issue)}</li>`).join('');
+    issuesEl.hidden = false;
+  } else {
+    issuesEl.hidden = true;
+  }
+
+  const ledgerEl = byId('bpLedger');
+
+  if (state.ledger.length) {
+    ledgerEl.innerHTML = state.ledger.map(([label, value, cls, row]) => `
+      <div class="${row || ''}">
+        <dt>${label}</dt>
+        <dd class="${cls || ''}">${esc(value)}</dd>
+      </div>
+    `).join('');
+    ledgerEl.hidden = false;
+  } else {
+    ledgerEl.hidden = true;
+  }
+
+  // Stones: lit when allocations hold, unstable when disturbed.
+  const lit = next === 'balanced' || next === 'manual';
+
+  bp.querySelectorAll('.bp-slot .gem').forEach(gem => {
+    Gem.setOn(gem, lit);
+    gem.classList.toggle('is-unstable', next === 'disturbed');
+  });
+
+  // The verified state is shared with decoration (the finale
+  // relic) so nothing can look "complete" unless it is.
+  document.documentElement.dataset.balance = next;
+
+  if (next !== previous) {
+
+    if (next === 'balanced') {
+
+      if (Shell.isVisible('balance')) {
+        igniteBalance();
+      } else {
+        pendingIgnition = true;
+      }
+
+    } else {
+
+      pendingIgnition = false;
+
+      if (
+        next === 'disturbed' &&
+        (previous === 'balanced' || previous === 'manual') &&
+        !Shell.reduceMotion()
+      ) {
+        Shell.restart(bp, 'bp--shake');
+      }
+
+    }
+
+  }
+
+  lastBalanceStatus = next;
+}
+
+
+// The six-stone activation sequence.
+function igniteBalance() {
+
+  const bp = byId('balanceProtocol');
+
+  if (!bp || Shell.reduceMotion()) return;
+
+  Shell.restart(bp, 'bp--igniting');
+
+  clearTimeout(igniteBalance.timer);
+
+  igniteBalance.timer = setTimeout(() => {
+    bp.classList.remove('bp--igniting');
+  }, 2600);
+
+  const flash = document.createElement('div');
+  flash.className = 'balance-flash';
+  document.body.appendChild(flash);
+
+  setTimeout(() => flash.remove(), 1600);
+}
+
 
 
 // ============================================================
@@ -1452,6 +1748,10 @@ function renderReceiptBreakdown(result) {
 
   const isOpen = expandedSummarySections.has('receipt');
 
+  const productCount = items.filter(it =>
+    (it.kind || 'product') === 'product'
+  ).length;
+
   return `
     <details
       class="expense-accordion receipt-accordion"
@@ -1459,41 +1759,22 @@ function renderReceiptBreakdown(result) {
       ${isOpen ? 'open' : ''}
     >
 
-      <summary class="expense-accordion-header">
+      <summary>
+        <span class="acc-icon">${ICONS.receipt}</span>
 
-        <div class="expense-header-left">
-
-          <span class="receipt-summary-icon">
-            ▤
-          </span>
-
-          <div>
-            <div class="expense-section-title">
-              All receipt items
-            </div>
-
-            <div class="expense-section-meta">
-              ${items.filter(it =>
-                (it.kind || 'product') === 'product'
-              ).length} items
-            </div>
-          </div>
-
+        <div>
+          <div class="acc-title">All receipt items</div>
+          <div class="acc-meta">${productCount} items</div>
         </div>
 
-        <div class="expense-header-right">
+        <strong class="acc-amount">
+          ${formatMoney(result.grandTotalCents)}
+        </strong>
 
-          <strong class="expense-section-total">
-            ${formatMoney(result.grandTotalCents)}
-          </strong>
-
-          <span class="accordion-chevron"></span>
-
-        </div>
-
+        ${ICONS.chevron}
       </summary>
 
-      <div class="expense-accordion-content">
+      <div class="acc-body">
 
         ${items.map(item => {
 
@@ -1502,15 +1783,10 @@ function renderReceiptBreakdown(result) {
           );
 
           return `
-            <div class="expense-detail-row">
-
-              <div class="expense-detail-info">
-
-                <span class="expense-item-name">
-                  ${esc(item.name)}
-                </span>
-
-                <span class="expense-item-meta">
+            <div class="acc-row">
+              <span class="acc-row-name">
+                ${esc(item.name)}
+                <small>
                   ${assignedPeople.length
                     ? esc(
                         assignedPeople
@@ -1518,27 +1794,20 @@ function renderReceiptBreakdown(result) {
                           .join(', ')
                       )
                     : 'Unassigned'}
-                </span>
-
-              </div>
-
-              <span class="expense-item-amount">
-                ${formatMoney(toCents(item.price))}
+                </small>
               </span>
 
+              <span class="acc-row-amount">
+                ${formatMoney(toCents(item.price))}
+              </span>
             </div>
           `;
 
         }).join('')}
 
-        <div class="expense-detail-footer">
-
+        <div class="acc-foot">
           <span>Receipt items total</span>
-
-          <strong>
-            ${formatMoney(result.grandTotalCents)}
-          </strong>
-
+          <strong>${formatMoney(result.grandTotalCents)}</strong>
         </div>
 
       </div>
@@ -1603,11 +1872,11 @@ function getParticipantExpenseDetails(result, personName) {
 }
 
 
-
 // ── Render individual participant breakdowns ─────────────────
 
-
 function renderParticipantBreakdowns(result) {
+
+  const grand = Math.max(1, Math.abs(result.grandTotalCents));
 
   return people.map(person => {
 
@@ -1631,85 +1900,53 @@ function renderParticipantBreakdowns(result) {
         ? 'item'
         : 'items';
 
+    const share = Math.max(0, Math.min(100, (totalCents / grand) * 100));
+
     return `
       <details
         class="expense-accordion participant-accordion"
         data-section="${esc(sectionKey)}"
-        style="--person-color:${person.color}"
+        style="${personVars(person)}"
         ${isOpen ? 'open' : ''}
       >
 
-        <summary class="expense-accordion-header">
+        <summary>
+          <span class="acc-icon">
+            ${Gem.html(person.color, { size: 'sm', seed: person.name })}
+          </span>
 
-          <div class="expense-header-left">
-
-            <span class="participant-stone"></span>
-
-            <div>
-
-              <div class="expense-section-title">
-                ${esc(person.name)}
-              </div>
-
-              <div class="expense-section-meta">
-                ${details.itemCount} ${itemLabel}
-              </div>
-
-            </div>
-
+          <div>
+            <div class="acc-title">${esc(person.name)}</div>
+            <div class="acc-meta">${details.itemCount} ${itemLabel}</div>
+            <span class="share-bar"><i style="width:${share.toFixed(1)}%"></i></span>
           </div>
 
-          <div class="expense-header-right">
+          <strong class="acc-amount">
+            ${formatMoney(totalCents)}
+          </strong>
 
-            <strong class="participant-expense-total">
-              ${formatMoney(totalCents)}
-            </strong>
-
-            <span class="accordion-chevron"></span>
-
-          </div>
-
+          ${ICONS.chevron}
         </summary>
 
-        <div class="expense-accordion-content">
+        <div class="acc-body">
 
           ${details.products.length
             ? details.products.map(item => `
-
-                <div class="expense-detail-row">
-
-                  <span class="expense-item-name">
-                    ${esc(item.itemName)}
-                  </span>
-
-                  <span class="expense-item-amount">
-                    ${formatMoney(item.shareCents)}
-                  </span>
-
+                <div class="acc-row">
+                  <span class="acc-row-name">${esc(item.itemName)}</span>
+                  <span class="acc-row-amount">${formatMoney(item.shareCents)}</span>
                 </div>
-
               `).join('')
-            : `
-              <div class="expense-empty">
-                No purchased items.
-              </div>
-            `
+            : '<div class="acc-empty">No purchased items.</div>'
           }
 
-          <div class="expense-detail-footer">
-
+          <div class="acc-foot">
             <span>Items subtotal</span>
-
-            <strong>
-              ${formatMoney(details.subtotalCents)}
-            </strong>
-
+            <strong>${formatMoney(details.subtotalCents)}</strong>
           </div>
 
           ${details.adjustments.map(item => `
-
-            <div class="expense-adjustment-row">
-
+            <div class="acc-adjust">
               <span>
                 ${esc(
                   getItemKind(item.itemId) === 'tax'
@@ -1719,23 +1956,13 @@ function renderParticipantBreakdowns(result) {
                       : item.itemName
                 )}
               </span>
-
-              <span>
-                ${formatMoney(item.shareCents)}
-              </span>
-
+              <span>${formatMoney(item.shareCents)}</span>
             </div>
-
           `).join('')}
 
-          <div class="expense-detail-footer expense-final-total">
-
+          <div class="acc-foot acc-foot--final">
             <span>Total amount</span>
-
-            <strong style="color:var(--person-color)">
-              ${formatMoney(totalCents)}
-            </strong>
-
+            <strong>${formatMoney(totalCents)}</strong>
           </div>
 
         </div>
@@ -1751,7 +1978,7 @@ function renderParticipantBreakdowns(result) {
 
 function initializeExpenseAccordions() {
 
-  const wrap = document.getElementById('summaryWrap');
+  const wrap = byId('summaryWrap');
 
   wrap.querySelectorAll(
     '.expense-accordion'
@@ -1814,9 +2041,7 @@ function toggleAllExpenseSections() {
 
 function updateAccordionToggleButton() {
 
-  const button = document.getElementById(
-    'toggleExpenseSections'
-  );
+  const button = byId('toggleExpenseSections');
 
   if (!button) return;
 
@@ -2121,45 +2346,22 @@ function renderTaxAllocationStatus(item, result) {
     getTaxAllocationStatus(item, result);
 
   return `
-
     <div class="tax-status-row">
-
       <span>Allocated tax</span>
-
-      <strong>
-        ${formatMoney(status.allocatedCents)}
-      </strong>
-
+      <strong>${formatMoney(status.allocatedCents)}</strong>
     </div>
 
     <div class="tax-status-row">
-
       <span>Tax difference</span>
-
-      <strong class="${
-        status.valid
-          ? 'tax-valid'
-          : 'tax-invalid'
-      }">
-
+      <strong class="${status.valid ? 'tax-valid' : 'tax-invalid'}">
         ${formatMoney(status.differenceCents)}
-
       </strong>
-
     </div>
 
-    <div class="tax-status-message ${
-      status.valid
-        ? 'tax-valid'
-        : 'tax-invalid'
-    }">
-
+    <div class="tax-status-message ${status.valid ? 'tax-valid' : 'tax-invalid'}">
       ${status.valid ? '✓' : '⚠'}
-
       ${esc(status.message)}
-
     </div>
-
   `;
 }
 
@@ -2174,9 +2376,7 @@ function refreshTaxAllocationStatus(result) {
 
   taxItems.forEach(item => {
 
-    const statusEl = document.getElementById(
-      `taxStatus-${item.id}`
-    );
+    const statusEl = byId(`taxStatus-${item.id}`);
 
     if (statusEl) {
 
@@ -2191,11 +2391,15 @@ function refreshTaxAllocationStatus(result) {
 
 // ── Render complete tax allocation interface ──────────────────
 
+const TAX_MODES = [
+  ['equal', 'Equal'],
+  ['proportional', 'Proportional'],
+  ['custom', 'Custom']
+];
+
 function renderTaxAllocation(result) {
 
-  const wrap = document.getElementById(
-    'taxAllocationWrap'
-  );
+  const wrap = byId('taxAllocationWrap');
 
   if (!wrap) return;
 
@@ -2211,18 +2415,12 @@ function renderTaxAllocation(result) {
   }
 
   wrap.innerHTML = `
+    <section class="plate plate--tax" id="taxAllocation">
 
-    <div class="card tax-allocation-card">
-
-      <div class="sec-label">
-
-        <span class="sec-num gold">05</span>
-
-        <span class="sec-tag">
-          Tax Allocation
-        </span>
-
-      </div>
+      <header class="plate-head">
+        <h2 class="plate-title">Tax Allocation</h2>
+        <p class="plate-note">How should tax be divided?</p>
+      </header>
 
       ${taxItems.map(item => {
 
@@ -2238,89 +2436,43 @@ function renderTaxAllocation(result) {
         );
 
         return `
-
-          <section class="tax-allocation-block">
+          <section class="tax-block">
 
             <div class="tax-overview">
-
               <div class="tax-overview-box">
-
                 <span>Assigned items subtotal</span>
-
-                <strong>
-                  ${formatMoney(subtotalCents)}
-                </strong>
-
+                <strong>${formatMoney(subtotalCents)}</strong>
               </div>
 
               <div class="tax-overview-box">
-
                 <span>${esc(item.name)}</span>
-
-                <strong class="tax-highlight">
-                  ${formatMoney(taxCents)}
-                </strong>
-
+                <strong class="tax-highlight">${formatMoney(taxCents)}</strong>
               </div>
-
             </div>
 
-            <label class="tax-method-label"
-              for="taxMode-${item.id}">
+            <span class="field-label" id="taxModeLabel-${item.id}">Split method</span>
 
-              How should tax be divided?
+            <div class="seg" role="radiogroup" aria-labelledby="taxModeLabel-${item.id}">
+              ${TAX_MODES.map(([value, label]) => `
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked="${mode === value}"
+                  class="${mode === value ? 'on' : ''}"
+                  onclick="setTaxMode(${item.id}, '${value}')"
+                >${label}</button>
+              `).join('')}
+            </div>
 
-            </label>
-
-            <select
-              class="tax-method-select"
-              id="taxMode-${item.id}"
-              onchange="setTaxMode(
-                ${item.id},
-                this.value
-              )"
-            >
-
-              <option value="equal"
-                ${mode === 'equal' ? 'selected' : ''}>
-                Equal split
-              </option>
-
-              <option value="proportional"
-                ${mode === 'proportional' ? 'selected' : ''}>
-                Proportional to spending
-              </option>
-
-              <option value="custom"
-                ${mode === 'custom' ? 'selected' : ''}>
-                Custom amounts
-              </option>
-
-            </select>
-
-            <p class="tax-method-description">
-
+            <p class="method-note">
               ${
                 mode === 'equal'
-
                   ? 'Tax is divided equally among all participants.'
-
                   : mode === 'proportional'
-
                     ? 'Tax is divided according to each participant’s purchased item subtotal. If all spending is zero, tax is split equally.'
-
                     : 'Enter the exact tax amount for each participant.'
               }
-
             </p>
-
-            <div class="tax-table-heading">
-
-              <span>Participant</span>
-
-              <span>Tax share</span>
-
-            </div>
 
             ${people.map((person, index) => {
 
@@ -2339,45 +2491,23 @@ function renderTaxAllocation(result) {
 
               const customValue =
                 Number.isSafeInteger(customShare)
-
                   ? fromCents(customShare).toFixed(2)
-
                   : '';
 
               return `
-
-                <div class="tax-person-row">
+                <div class="tax-person">
 
                   <div class="tax-person-info">
-
-                    <span
-                      class="tax-person-dot"
-                      style="--person-color:${person.color}"
-                    ></span>
-
+                    ${Gem.html(person.color, { size: 'sm', seed: person.name })}
                     <div>
-
-                      <div class="tax-person-name">
-                        ${esc(person.name)}
-                      </div>
-
-                      <div class="tax-person-subtotal">
-
-                        Subtotal:
-                        ${formatMoney(subtotal)}
-
-                      </div>
-
+                      <div class="tax-person-name">${esc(person.name)}</div>
+                      <div class="tax-person-sub">Subtotal ${formatMoney(subtotal)}</div>
                     </div>
-
                   </div>
 
                   ${mode === 'custom' ? `
-
                     <div class="tax-input-wrap">
-
                       <span>$</span>
-
                       <input
                         type="text"
                         inputmode="decimal"
@@ -2385,64 +2515,44 @@ function renderTaxAllocation(result) {
                         value="${customValue}"
                         placeholder="0.00"
                         aria-label="Tax share for ${esc(person.name)}"
-                        oninput="updateCustomTaxShare(
-                          ${item.id},
-                          ${index},
-                          this.value
-                        )"
+                        oninput="updateCustomTaxShare(${item.id}, ${index}, this.value)"
                       />
-
                     </div>
-
                   ` : `
-
-                    <strong
-                      class="tax-share-amount"
-                      style="color:${person.color}"
-                    >
-
+                    <strong class="tax-share" style="color:${person.color}">
                       ${formatMoney(calculatedShare)}
-
                     </strong>
-
                   `}
 
                 </div>
-
               `;
 
             }).join('')}
 
             ${mode === 'custom' ? `
-
               <button
                 type="button"
-                class="tax-reset-btn"
+                class="btn btn-ghost tax-reset-btn"
                 onclick="resetCustomTaxShares(${item.id})"
               >
                 Reset to equal amounts
               </button>
-
             ` : ''}
 
             <div
-              class="tax-status-panel"
+              class="tax-status"
               id="taxStatus-${item.id}"
               aria-live="polite"
             >
-
               ${renderTaxAllocationStatus(item, result)}
-
             </div>
 
           </section>
-
         `;
 
       }).join('')}
 
-    </div>
-
+    </section>
   `;
 }
 
@@ -2451,27 +2561,37 @@ function renderTaxAllocation(result) {
 
 function renderSummary(preserveTaxInputs = false) {
 
-  const wrap = document.getElementById('summaryWrap');
+  const wrap = byId('summaryWrap');
+  const bifrost = byId('bifrostWrap');
+
+  // Calculate all amounts using the calculation engine.
+  const result = calculateBill(items, people);
+
+  applyBalanceState(getBalanceState(result));
+
+  bifrost.innerHTML = renderExportControls(result);
 
   if (
     !people.length &&
     !items.length &&
     !storeInfo.total
   ) {
-    wrap.innerHTML = '';
-    return;
-  }
 
-  // Calculate all amounts using the calculation engine.
-  const result = calculateBill(items, people);
+    wrap.innerHTML = '';
+
+    byId('taxAllocationWrap').innerHTML = '';
+
+    return;
+
+  }
 
   if (preserveTaxInputs) {
 
-  refreshTaxAllocationStatus(result);
+    refreshTaxAllocationStatus(result);
 
   } else {
 
-  renderTaxAllocation(result);
+    renderTaxAllocation(result);
 
   }
 
@@ -2491,94 +2611,103 @@ function renderSummary(preserveTaxInputs = false) {
 
   }
 
+  const productCount = items.filter(it =>
+    (it.kind || 'product') === 'product'
+  ).length;
+
   wrap.innerHTML = `
+    <section class="plate plate--reckoning">
 
-    ${renderBalanceProtocol(result)}
+      <header class="plate-head">
+        <span class="kicker">The Final Reckoning</span>
+        <h2 class="plate-title">Expense Summary</h2>
+      </header>
 
-    <div class="summary">
-
-      <div class="expense-summary-heading">
-
+      <div class="reckon-hero">
         <div>
-
-          <div class="sum-lbl">
-            // Expense Summary
+          <div class="reckon-store">${esc(storeInfo.store || 'Current Bill')}</div>
+          <div class="reckon-meta">
+            ${purchaseDate ? `${formatPurchaseDate(purchaseDate)} · ` : ''}${productCount} items · ${people.length} participants
           </div>
-
-          <div class="expense-summary-store">
-            ${esc(storeInfo.store || 'Current Bill')}
-          </div>
-
-          <div class="expense-section-meta">
-            ${items.length} item(s) ·
-            ${people.length} participant(s)
-          </div>
-
         </div>
 
-        <div class="expense-summary-amount">
-
-          <span class="expense-section-meta">
-            TOTAL BILL
-          </span>
-
-          <strong>
-            ${formatMoney(grandTotal)}
-          </strong>
-
+        <div class="reckon-total">
+          <span>TOTAL BILL</span>
+          <strong>${formatMoney(grandTotal)}</strong>
         </div>
-
       </div>
 
-
-      ${renderReceiptBreakdown(result)}
-
-
       ${people.length ? `
-
-        <div class="participant-section-heading">
-
-          <span>Individual breakdown</span>
-
+        <div class="section-row">
+          <span>Individual totals</span>
           <button
             type="button"
-            class="accordion-toggle-btn"
+            class="link-btn"
             id="toggleExpenseSections"
             onclick="toggleAllExpenseSections()"
           >
             Expand all
           </button>
-
         </div>
 
         ${renderParticipantBreakdowns(result)}
-
       ` : ''}
 
+      ${items.length ? `
+        <div class="section-row"><span>Receipt</span></div>
+        ${renderReceiptBreakdown(result)}
+      ` : ''}
 
-      <div class="expense-allocated-total">
-
+      <div class="reckon-allocated">
         <span>Total allocated</span>
-
-        <strong>
-          ${formatMoney(result.allocatedCents)}
-        </strong>
-
+        <strong>${formatMoney(result.allocatedCents)}</strong>
       </div>
 
-
-      ${renderExportControls(result)}
-
-    </div>
+    </section>
   `;
 
   initializeExpenseAccordions();
 }
 
+
 // ── Application initialization ─────────────────────────────────
+
+Gem.injectDefs();
+Gem.hydrate();
+Shell.init();
+Scenes.init();
+Artifacts.mount();
+Finale.init();
+
+// If the bill became balanced while the Balance Protocol was
+// scrolled out of view, the activation sequence plays once when
+// the engine scrolls into view. Re-renders that keep the same
+// state never replay it; afterwards the stable Verified state
+// simply stays lit.
+Shell.onShow(name => {
+  if (
+    name === 'balance' &&
+    pendingIgnition &&
+    lastBalanceStatus === 'balanced'
+  ) {
+    pendingIgnition = false;
+    igniteBalance();
+  }
+});
 
 initializePurchaseDetails();
 
 renderUploads();
 renderPeople();
 renderItems();
+
+// Opening sequence: the six stones ignite once on load.
+(() => {
+  const hero = document.querySelector('.hero');
+
+  if (!hero || Shell.reduceMotion()) return;
+
+  hero.classList.add('intro');
+
+  setTimeout(() => hero.classList.remove('intro'), 1800);
+})();

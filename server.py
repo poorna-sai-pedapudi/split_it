@@ -19,6 +19,7 @@ import json
 import base64
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 try:
     from google import genai
@@ -35,6 +36,44 @@ MODEL   = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
 BASE_DIR = Path(__file__).resolve().parent
 
 MAX_REQUEST_BYTES = 16 * 1024 * 1024  # 16 MB
+
+# Front-end files the server may send. Only these folders and root
+# files are public, so server code and secrets are never served.
+STATIC_DIRS = ("css", "js", "assets")
+STATIC_ROOT_FILES = ("index.html", "manifest.webmanifest")
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
+
+
+def resolve_static(url_path):
+    """Map a request path to a public file, or None."""
+    rel = unquote(urlsplit(url_path).path).lstrip("/") or "index.html"
+    parts = rel.split("/")
+
+    if not (rel in STATIC_ROOT_FILES or (len(parts) > 1 and parts[0] in STATIC_DIRS)):
+        return None
+
+    full = (BASE_DIR / rel).resolve()
+
+    # Refuse anything that escapes the project folder (e.g. "..").
+    if BASE_DIR not in full.parents or not full.is_file():
+        return None
+
+    if full.suffix.lower() not in STATIC_TYPES:
+        return None
+
+    return full
 
 PROMPT = (
     "You are a receipt parser. Look at this receipt and extract every purchased item.\n"
@@ -155,16 +194,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_file(self, path, mime):
+    def send_file(self, full_path):
         try:
-            with open(BASE_DIR / path, "rb") as f:
-                data = f.read()
-        except FileNotFoundError:
-            self.send_json(404, {"error": f"Missing file: {path}"})
+            data = full_path.read_bytes()
+        except OSError:
+            self.send_json(404, {"error": "not found"})
             return
         self.send_response(200)
-        self.send_header("Content-Type", mime)
+        self.send_header("Content-Type", STATIC_TYPES[full_path.suffix.lower()])
         self.send_header("Content-Length", str(len(data)))
+        # Revalidate on every load so phones pick up new versions.
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(data)
 
@@ -176,50 +216,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
-            self.send_file(
-                "index.html",
-                "text/html; charset=utf-8"
-            )
-
-        elif self.path == "/css/styles.css":
-            self.send_file(
-                "css/styles.css",
-                "text/css; charset=utf-8"
-            )
-
-        elif self.path == "/js/app.js":
-            self.send_file(
-                "js/app.js",
-                "application/javascript; charset=utf-8"
-            )
-
-        elif self.path == "/js/calculations.js":
-            self.send_file(
-                "js/calculations.js",
-                "application/javascript; charset=utf-8"
-            )
-
-        elif self.path == "/js/export.js":
-            self.send_file(
-                "js/export.js",
-                "application/javascript; charset=utf-8"
-            )
-
-
-        
-        elif self.path == "/health":
+        if urlsplit(self.path).path == "/health":
             self.send_json(200, {
                 "ok": True,
                 "has_sdk": HAS_SDK,
                 "has_key": bool(API_KEY),
                 "model": MODEL
             })
+            return
 
+        static = resolve_static(self.path)
+
+        if static:
+            self.send_file(static)
         else:
-            self.send_json(404, {
-                "error": "not found"
-            })
+            self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
         if self.path not in ("/parse", "/parse_multi"):
