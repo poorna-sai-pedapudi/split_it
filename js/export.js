@@ -10,7 +10,7 @@
 // ── Export preferences ────────────────────────────────────────
 
 const exportPreferences = {
-  mode: 'quick',
+  mode: 'detailed',
   receipt: true,
   individual: true,
   balance: false
@@ -73,6 +73,17 @@ function getReportOptions() {
 
 function getExportData() {
 
+  if (!storeInfo.store.trim()) {
+    toast('Enter the store name first', 'err');
+    return null;
+  }
+
+  if (!purchaseDate) {
+    toast('Enter a valid purchase date', 'err');
+    return null;
+  }
+  
+  
   if (!items.length) {
     toast('Add items before exporting', 'err');
     return null;
@@ -123,12 +134,15 @@ function getExportData() {
     hasReceiptTotal,
     store: storeInfo.store || 'Manual Expense',
     date: new Date(),
+    purchaseDate: purchaseDate,
     mode: exportPreferences.mode,
     options: getReportOptions(),
 
     items: items.map(item => ({
+      id: item.id,
       name: item.name,
       price: item.price,
+      kind: item.kind || 'product',
       who: [...(item.who || [])]
     })),
 
@@ -142,23 +156,33 @@ function getExportData() {
 
 // ── Export filename ──────────────────────────────────────────
 
+
 function getPDFFileName(data) {
 
   const store = data.store
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'Receipt';
+    .slice(0, 60)
+    .replace(/-+$/g, '') || 'receipt';
 
-  const date = data.date;
+  const [year, month, day] =
+    data.purchaseDate.split('-');
 
-  const day = [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0')
-  ].join('-');
+  const months = [
+    'jan', 'feb', 'mar',
+    'apr', 'may', 'jun',
+    'jul', 'aug', 'sep',
+    'oct', 'nov', 'dec'
+  ];
 
-  return `Splitfinity-${store}-${day}.pdf`;
+  const formattedDate =
+    `${Number(day)}${months[Number(month) - 1]}${year}`;
+
+  return `${store}-${formattedDate}.pdf`;
 }
+
 
 
 // ── Generate PDF document ────────────────────────────────────
@@ -411,13 +435,19 @@ function createExpensePDF(data) {
     custom: 'Custom Report'
   }[data.mode];
 
+  wrappedText(reportName, 10);
+
   wrappedText(
-    `${reportName} | ${data.date.toLocaleDateString('en-US')}`,
+    `Purchase date: ${formatPurchaseDate(data.purchaseDate)}`,
     10
   );
 
+  const productCount = data.items.filter(
+    item => item.kind === 'product'
+  ).length;
+
   wrappedText(
-    `${data.people.length} participants | ${data.items.length} items`,
+    `${data.people.length} participants | ${productCount} items`,
     10
   );
 
@@ -529,48 +559,104 @@ function createExpensePDF(data) {
 
   // ── Optional individual item breakdown ─────────────────────
 
-  if (options.individual) {
 
-    sectionTitle('Individual Item Breakdown');
+if (options.individual) {
 
-    data.people.forEach(person => {
+  sectionTitle('Individual Item Breakdown');
 
-      ensureSpace(24);
+  const itemKinds = new Map(
+    data.items.map(item => [
+      item.id,
+      item.kind
+    ])
+  );
+
+  data.people.forEach(person => {
+
+    ensureSpace(30);
+
+    const breakdown =
+      result.breakdown[person.name] || [];
+
+    const products = breakdown.filter(
+      item => itemKinds.get(item.itemId) === 'product'
+    );
+
+    const adjustments = breakdown.filter(
+      item => itemKinds.get(item.itemId) !== 'product'
+    );
+
+    const subtotalCents = products.reduce(
+      (sum, item) => sum + item.shareCents,
+      0
+    );
+
+    const itemLabel =
+      products.length === 1 ? 'item' : 'items';
+
+    expenseRow(
+      `${person.name} (${products.length} ${itemLabel})`,
+      money(result.totals[person.name]),
+      true
+    );
+
+    if (!products.length) {
 
       expenseRow(
-        person.name,
-        money(result.totals[person.name]),
-        true
+        'No purchased items',
+        money(0)
       );
 
-      const breakdown =
-        result.breakdown[person.name] || [];
+    } else {
 
-      if (!breakdown.length) {
+      products.forEach(item => {
 
         expenseRow(
-          'No assigned items',
-          money(0)
+          item.itemName,
+          money(item.shareCents)
         );
 
-      } else {
+      });
 
-        breakdown.forEach(item => {
+    }
 
-          expenseRow(
-            item.itemName,
-            money(item.shareCents)
-          );
+    y += 2;
 
-        });
+    expenseRow(
+      'Items subtotal',
+      money(subtotalCents)
+    );
 
-      }
+    adjustments.forEach(item => {
 
-      y += 7;
+      const kind = itemKinds.get(item.itemId);
+
+      const label =
+        kind === 'tax'
+          ? 'Tax share'
+          : kind === 'tip'
+            ? 'Tip share'
+            : item.itemName;
+
+      expenseRow(
+        label,
+        money(item.shareCents)
+      );
 
     });
 
-  }
+    expenseRow(
+      'Total amount',
+      money(result.totals[person.name]),
+      true
+    );
+
+    y += 9;
+
+  });
+
+}
+
 
 
   // ── Optional Balance Protocol details ───────────────────────

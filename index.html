@@ -58,6 +58,85 @@
     </div>
   </div>
 
+
+<!-- 02 Purchase Details -->
+<div class="card purchase-details-card">
+
+  <div class="sec-label">
+    <span class="sec-num gold">02</span>
+    <span class="sec-tag">Purchase Details</span>
+  </div>
+
+  <div class="purchase-field">
+
+    <label for="storeNameInput">
+      Store name
+    </label>
+
+    <input
+      class="inp"
+      id="storeNameInput"
+      placeholder="e.g. Costco, Walmart"
+      maxlength="100"
+      oninput="updateStoreName(this.value)"
+    />
+
+  </div>
+
+  <div class="purchase-field">
+
+    <label for="purchaseDateInput">
+      Purchase date
+    </label>
+
+    <div class="purchase-date-row">
+
+      <input
+        class="inp"
+        id="purchaseDateInput"
+        type="text"
+        placeholder="MM/DD/YYYY"
+        maxlength="10"
+        inputmode="numeric"
+        oninput="updatePurchaseDate(this.value)"
+      />
+
+      <div class="calendar-wrapper">
+
+        <span aria-hidden="true">📅</span>
+
+        <input
+          type="date"
+          id="purchaseCalendar"
+          aria-label="Select purchase date"
+          onchange="selectPurchaseDate(this.value)"
+        />
+
+      </div>
+
+    </div>
+
+    <span
+      class="purchase-date-error"
+      id="purchaseDateError"
+      aria-live="polite"
+    ></span>
+
+  </div>
+
+  <div class="purchase-filename">
+
+    <span>PDF filename</span>
+
+    <strong id="pdfFilenamePreview">
+      Enter purchase details
+    </strong>
+
+  </div>
+
+</div>
+
+
   <!-- 02 People -->
   <div class="card">
     <div class="sec-label">
@@ -75,10 +154,10 @@
   <!-- 03 Items -->
   <div class="card">
     <div class="sec-label">
-      <span class="sec-num green">03</span>
+      <span class="sec-num green">04</span>
       <span class="sec-tag">Items &amp; Assignment</span>
     </div>
-    <div id="storeStrip" style="display:none"></div>
+    <div class="store-strip" id="storeStrip" style="display:none"></div>
     <div id="itemsList"></div>
     <div class="add-item-row">
       <input class="inp" id="newItemName" placeholder="Item name…"

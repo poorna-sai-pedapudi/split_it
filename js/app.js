@@ -23,6 +23,9 @@ let storeInfo = {
   total: 0
 };
 
+let purchaseDate = '';
+let manualStoreName = false;
+
 const COLORS = [
   '#f97316',
   '#38bdf8',
@@ -61,6 +64,156 @@ function toast(msg, type = '') {
     el.className = 'toast';
   }, 3200);
 }
+
+
+
+// ============================================================
+// SPLITFINITY — PURCHASE DETAILS
+// ============================================================
+
+function parsePurchaseDate(value) {
+
+  const match = String(value).match(
+    /^(\d{2})\/(\d{2})\/(\d{4})$/
+  );
+
+  if (!match) return null;
+
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  const year = Number(match[3]);
+
+  if (year < 1000 || year > 9999) {
+    return null;
+  }
+
+  const date = new Date(
+    Date.UTC(year, month - 1, day)
+  );
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${match[3]}-${match[1]}-${match[2]}`;
+}
+
+
+function formatPurchaseDate(isoDate) {
+
+  if (!isoDate) return '';
+
+  const [year, month, day] = isoDate.split('-');
+
+  return `${month}/${day}/${year}`;
+}
+
+
+function initializePurchaseDetails() {
+
+  const today = new Date();
+
+  const year = today.getFullYear();
+
+  const month = String(
+    today.getMonth() + 1
+  ).padStart(2, '0');
+
+  const day = String(
+    today.getDate()
+  ).padStart(2, '0');
+
+  selectPurchaseDate(
+    `${year}-${month}-${day}`
+  );
+}
+
+
+function updateStoreName(value) {
+
+  manualStoreName = value.trim().length > 0;
+
+  storeInfo.store = value.trim();
+
+  updateFilenamePreview();
+
+  renderStoreStrip();
+  renderSummary();
+}
+
+
+function updatePurchaseDate(value) {
+
+  const error = document.getElementById(
+    'purchaseDateError'
+  );
+
+  const calendar = document.getElementById(
+    'purchaseCalendar'
+  );
+
+  const parsedDate = parsePurchaseDate(value);
+
+  if (!parsedDate) {
+
+    purchaseDate = '';
+    calendar.value = '';
+
+    error.textContent = value.length
+      ? 'Enter a valid date in MM/DD/YYYY format.'
+      : 'Purchase date is required.';
+
+  } else {
+
+    purchaseDate = parsedDate;
+
+    calendar.value = parsedDate;
+
+    error.textContent = '';
+  }
+
+  updateFilenamePreview();
+
+  renderSummary();
+}
+
+
+function selectPurchaseDate(value) {
+
+  document.getElementById(
+    'purchaseDateInput'
+  ).value = formatPurchaseDate(value);
+
+  updatePurchaseDate(
+    formatPurchaseDate(value)
+  );
+}
+
+
+function updateFilenamePreview() {
+
+  const preview = document.getElementById(
+    'pdfFilenamePreview'
+  );
+
+  if (!storeInfo.store.trim() || !purchaseDate) {
+
+    preview.textContent =
+      'Enter store name and purchase date';
+
+    return;
+  }
+
+  preview.textContent = getPDFFileName({
+    store: storeInfo.store,
+    purchaseDate: purchaseDate
+  });
+}
+
 
 // ── File handling ──────────────────────────────────────────────
 
@@ -316,7 +469,9 @@ async function scanReceipt() {
     const data = json.data;
 
     storeInfo = {
-      store: data.store || '',
+      store: manualStoreName
+        ? storeInfo.store
+        : (data.store || ''),
       tax: data.tax || 0,
       discount: data.discount || 0,
       tip: data.tip || 0,
@@ -326,6 +481,7 @@ async function scanReceipt() {
     items = (data.items || []).map(it => ({
       id: nextId++,
       name: it.name || 'Item',
+      kind: 'product',
       price: Number(it.price) || 0,
       qty: Math.max(1, parseInt(it.qty) || 1),
       who: people.map(p => p.name),
@@ -339,6 +495,7 @@ async function scanReceipt() {
       items.push({
         id: nextId++,
         name: 'Tax',
+        kind: 'tax',
         price: Number(data.tax),
         qty: 1,
         who: people.map(p => p.name),
@@ -353,6 +510,7 @@ async function scanReceipt() {
       items.push({
         id: nextId++,
         name: 'Tip',
+        kind: 'tip',
         price: Number(data.tip),
         qty: 1,
         who: people.map(p => p.name),
@@ -360,6 +518,12 @@ async function scanReceipt() {
         splitChild: false
       });
     }
+
+    document.getElementById(
+    'storeNameInput'
+    ).value = storeInfo.store;
+
+    updateFilenamePreview();
 
     renderStoreStrip();
     renderItems();
@@ -482,6 +646,12 @@ function normalizeAssignments() {
   const names = people.map(p => p.name);
 
   items.forEach(it => {
+    if (it.kind === 'tax') {
+      it.who = [...names];
+      it.lastWho = null;
+      return;
+    }
+
     it.who = (it.who || []).filter(
       n => names.includes(n)
     );
@@ -556,6 +726,7 @@ function splitItem(itemId) {
         rows.push({
         id: nextId++,
         name: `${it.name} #${i + 1}`,
+        kind: it.kind || 'product',
         price: fromCents(shares[i]),
         qty: 1,
 
@@ -583,6 +754,11 @@ function toggleWho(itemId, personName) {
   const it = getItem(itemId);
 
   if (!it) return;
+
+  if (it.kind === 'tax') {
+    toast('Tax is shared equally among participants', 'err');
+    return;
+  } 
 
   const idx = it.who.indexOf(personName);
 
@@ -932,6 +1108,11 @@ function addManualItem() {
   items.push({
     id: nextId++,
     name,
+    kind: name.toLowerCase() === 'tax'
+      ? 'tax'
+      : name.toLowerCase() === 'tip'
+        ? 'tip'
+        : 'product',
     price: parseFloat(priceEl.value) || 0,
     qty: 1,
     who: people.map(p => p.name),
@@ -1208,7 +1389,9 @@ function renderReceiptBreakdown(result) {
             </div>
 
             <div class="expense-section-meta">
-              ${items.length} item(s)
+              ${items.filter(it =>
+                (it.kind || 'product') === 'product'
+              ).length} items
             </div>
           </div>
 
@@ -1281,14 +1464,74 @@ function renderReceiptBreakdown(result) {
 }
 
 
+function getItemKind(itemId) {
+
+  const item = getItem(itemId);
+
+  return item?.kind || 'product';
+}
+
+
+function getParticipantExpenseDetails(result, personName) {
+
+  const entries =
+    result.breakdown[personName] || [];
+
+  const products = entries.filter(
+    entry => getItemKind(entry.itemId) === 'product'
+  );
+
+  const adjustments = entries.filter(
+    entry => getItemKind(entry.itemId) !== 'product'
+  );
+
+  const subtotalCents = products.reduce(
+    (sum, entry) => sum + entry.shareCents,
+    0
+  );
+
+  const taxCents = adjustments
+    .filter(
+      entry => getItemKind(entry.itemId) === 'tax'
+    )
+    .reduce(
+      (sum, entry) => sum + entry.shareCents,
+      0
+    );
+
+  const tipCents = adjustments
+    .filter(
+      entry => getItemKind(entry.itemId) === 'tip'
+    )
+    .reduce(
+      (sum, entry) => sum + entry.shareCents,
+      0
+    );
+
+  return {
+    products,
+    adjustments,
+    subtotalCents,
+    taxCents,
+    tipCents,
+    itemCount: products.length
+  };
+}
+
+
+
 // ── Render individual participant breakdowns ─────────────────
+
 
 function renderParticipantBreakdowns(result) {
 
   return people.map(person => {
 
-    const participantItems =
-      result.breakdown[person.name] || [];
+    const details =
+      getParticipantExpenseDetails(
+        result,
+        person.name
+      );
 
     const totalCents =
       result.totals[person.name] || 0;
@@ -1298,6 +1541,11 @@ function renderParticipantBreakdowns(result) {
 
     const isOpen =
       expandedSummarySections.has(sectionKey);
+
+    const itemLabel =
+      details.itemCount === 1
+        ? 'item'
+        : 'items';
 
     return `
       <details
@@ -1320,7 +1568,7 @@ function renderParticipantBreakdowns(result) {
               </div>
 
               <div class="expense-section-meta">
-                ${participantItems.length} assigned item(s)
+                ${details.itemCount} ${itemLabel}
               </div>
 
             </div>
@@ -1341,8 +1589,8 @@ function renderParticipantBreakdowns(result) {
 
         <div class="expense-accordion-content">
 
-          ${participantItems.length
-            ? participantItems.map(item => `
+          ${details.products.length
+            ? details.products.map(item => `
 
                 <div class="expense-detail-row">
 
@@ -1359,12 +1607,44 @@ function renderParticipantBreakdowns(result) {
               `).join('')
             : `
               <div class="expense-empty">
-                No items assigned to this participant.
+                No purchased items.
               </div>
             `
           }
 
           <div class="expense-detail-footer">
+
+            <span>Items subtotal</span>
+
+            <strong>
+              ${formatMoney(details.subtotalCents)}
+            </strong>
+
+          </div>
+
+          ${details.adjustments.map(item => `
+
+            <div class="expense-adjustment-row">
+
+              <span>
+                ${esc(
+                  getItemKind(item.itemId) === 'tax'
+                    ? 'Tax share'
+                    : getItemKind(item.itemId) === 'tip'
+                      ? 'Tip share'
+                      : item.itemName
+                )}
+              </span>
+
+              <span>
+                ${formatMoney(item.shareCents)}
+              </span>
+
+            </div>
+
+          `).join('')}
+
+          <div class="expense-detail-footer expense-final-total">
 
             <span>Total amount</span>
 
@@ -1593,6 +1873,8 @@ function renderSummary() {
 }
 
 // ── Application initialization ─────────────────────────────────
+
+initializePurchaseDetails();
 
 renderUploads();
 renderPeople();
