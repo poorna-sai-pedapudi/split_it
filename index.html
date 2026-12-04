@@ -25,7 +25,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700;800&family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="/css/styles.css"/>
+<link rel="stylesheet" href="/css/styles.css?v=20261204-nav1"/>
+<link rel="preload" as="image" href="/assets/artwork/web/avengers-a.webp?v=20261204-nav1" type="image/webp" fetchpriority="high"/>
 </head>
 <body>
 
@@ -60,13 +61,13 @@
 
   <!-- Section navigation: shows where you are, never verification. -->
   <nav class="stone-nav" id="stoneNav" aria-label="Sections">
-    <button type="button" class="snav" data-go="acquisition" data-label="Acquire the Receipt" aria-label="Acquire the Receipt"><span data-gem="#499BFF" data-size="sm"></span></button>
-    <button type="button" class="snav" data-go="missionDetails" data-label="Purchase Information" aria-label="Purchase Information"><span data-gem="#FFD84B" data-size="sm"></span></button>
-    <button type="button" class="snav" data-go="squadPanel" data-label="Assemble Your Squad" aria-label="Assemble Your Squad"><span data-gem="#FF5151" data-size="sm"></span></button>
-    <button type="button" class="snav" data-go="itemsPanel" data-label="Items &amp; Assignment" aria-label="Items and Assignment"><span data-gem="#B76AFF" data-size="sm"></span></button>
-    <button type="button" class="snav" data-go="taxAllocation" data-label="Tax Allocation" aria-label="Tax Allocation" id="snavTax"><span data-gem="#41E58A" data-size="sm"></span></button>
-    <button type="button" class="snav" data-go="balanceProtocol" data-label="Balance Protocol &amp; Summary" aria-label="Balance Protocol and Expense Summary"><span data-gem="#FF963D" data-size="sm"></span></button>
-    <button type="button" class="snav snav--hammer" data-go="bifrost" data-label="Export &amp; Share" aria-label="Export and Share"><span data-artifact="hammer"></span></button>
+    <button type="button" class="snav" data-go="acquisition" style="--snav:#499BFF" data-label="Acquire the Receipt" aria-label="Acquire the Receipt"><span data-gem="#499BFF" data-size="sm"></span></button>
+    <button type="button" class="snav" data-go="missionDetails" style="--snav:#FFD84B" data-label="Purchase Information" aria-label="Purchase Information"><span data-gem="#FFD84B" data-size="sm"></span></button>
+    <button type="button" class="snav" data-go="squadPanel" style="--snav:#FF5151" data-label="Assemble Your Squad" aria-label="Assemble Your Squad"><span data-gem="#FF5151" data-size="sm"></span></button>
+    <button type="button" class="snav" data-go="itemsPanel" style="--snav:#B76AFF" data-label="Items &amp; Assignment" aria-label="Items and Assignment"><span data-gem="#B76AFF" data-size="sm"></span></button>
+    <button type="button" class="snav" data-go="taxAllocation" style="--snav:#41E58A" data-label="Tax Allocation" aria-label="Tax Allocation" id="snavTax"><span data-gem="#41E58A" data-size="sm"></span></button>
+    <button type="button" class="snav" data-go="balanceProtocol" style="--snav:#FF963D" data-label="Balance Protocol &amp; Summary" aria-label="Balance Protocol and Expense Summary"><span data-gem="#FF963D" data-size="sm"></span></button>
+    <button type="button" class="snav snav--hammer" data-go="bifrost" style="--snav:#9fd4ff" data-label="Export &amp; Share" aria-label="Export and Share"><span data-artifact="hammer"></span></button>
   </nav>
 </header>
 
@@ -77,7 +78,7 @@
     <section class="chapter" id="ch-ny" data-scene="ny" data-nav="acquire" aria-label="Scan receipt">
 
       <div class="hero">
-        <div class="hero-stage">
+        <div class="hero-stage" data-pause-offscreen>
           <span class="accent" data-artifact="amulet" aria-hidden="true"></span>
 
           <div class="orbit" aria-hidden="true" data-pause-offscreen>
@@ -88,10 +89,7 @@
             </svg>
             <div class="orbit-core">
               <span class="orbit-core-glow"></span>
-              <svg viewBox="0 0 48 24">
-                <path d="M24 12c-4-5.4-8-8-12-8a8 8 0 0 0 0 16c4 0 8-2.6 12-8zm0 0c4 5.4 8 8 12 8a8 8 0 0 0 0-16c-4 0-8 2.6-12 8z"
-                  fill="none" stroke="url(#brandSpectrum)" stroke-width="2.4" stroke-linecap="round"/>
-              </svg>
+              <span class="orbit-emblem" data-artifact="emblem"></span>
             </div>
             <div class="orbit-ring">
               <span class="orbit-slot" style="--k:0"><span class="orbit-upright"><span data-gem="#499BFF" data-size="md" data-live></span></span></span>
@@ -346,7 +344,7 @@
 
       <div id="bifrostWrap"></div>
 
-      <!-- Finale: an original golden relic holding all six stones (finale.js) -->
+      <!-- Finale: the Infinity Gauntlet, lit only while the bill balances (finale.js) -->
       <footer class="finale" id="finale">
         <div class="finale-art" id="finaleArt" aria-hidden="true" data-pause-offscreen></div>
         <p class="finale-tagline">Perfectly balanced, as all bills should be.</p>
@@ -367,15 +365,16 @@
 <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
 
 <!-- Splitfinity modules -->
-<script src="/js/calculations.js"></script>
-<script src="/js/gems.js"></script>
-<script src="/js/cosmos.js"></script>
-<script src="/js/shell.js"></script>
-<script src="/js/artifacts.js"></script>
-<script src="/js/scenes.js"></script>
-<script src="/js/finale.js"></script>
-<script src="/js/export.js"></script>
-<script src="/js/app.js"></script>
+<script src="/js/calculations.js?v=20261204-nav1"></script>
+<script src="/js/gems.js?v=20261204-nav1"></script>
+<script src="/js/cosmos.js?v=20261204-nav1"></script>
+<script src="/js/shell.js?v=20261204-nav1"></script>
+<script src="/js/artifacts.js?v=20261204-nav1"></script>
+<script src="/js/scenes.js?v=20261204-nav1"></script>
+<script src="/js/finale.js?v=20261204-nav1"></script>
+<script src="/js/pdf-report.js?v=20261204-nav1"></script>
+<script src="/js/export.js?v=20261204-nav1"></script>
+<script src="/js/app.js?v=20261204-nav1"></script>
 
 </body>
 </html>

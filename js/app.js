@@ -866,6 +866,8 @@ function normalizeAssignments() {
     return;
     }
 
+    const hadPeople = (it.who || []).length > 0;
+
     it.who = (it.who || []).filter(
       n => names.includes(n)
     );
@@ -874,7 +876,9 @@ function normalizeAssignments() {
       n => names.includes(n)
     );
 
-    if (!it.who.length) {
+    // An item left empty on purpose stays unassigned until the
+    // reader fixes it; one emptied by a removal goes to everyone.
+    if (!it.who.length && hadPeople) {
       it.who = [...names];
     }
   });
@@ -998,11 +1002,11 @@ function toggleWho(itemId, personName) {
 
   const idx = it.who.indexOf(personName);
 
+  // Everyone may be deselected: the item is then flagged as
+  // unassigned and blocks balance and export until fixed.
   if (idx !== -1) {
-    if (it.who.length > 1) {
-      it.lastWho = [...it.who];
-      it.who.splice(idx, 1);
-    }
+    it.lastWho = [...it.who];
+    it.who.splice(idx, 1);
   } else {
     it.lastWho = [...it.who];
     it.who.push(personName);
@@ -1038,9 +1042,9 @@ function toggleAll(itemId) {
         : null;
 
     it.who =
-      restore && restore.length
+      restore && restore.length && restore.length < people.length
         ? restore
-        : [people[0]?.name].filter(Boolean);
+        : [];
 
   } else {
     if (it.who.length !== people.length) {
@@ -1114,6 +1118,28 @@ function updateItemChips(itemId) {
   });
 
   card.style.setProperty('--strip', stripGradient(it));
+  syncUnassigned(card, it);
+}
+
+
+// An item nobody shares gets a visible warning on its card.
+const UNASSIGNED_NOTE = 'Not assigned. Select at least one person.';
+
+function syncUnassigned(card, it) {
+  const empty = it.kind !== 'tax' && !it.who.length;
+  let note = card.querySelector('.item-warn');
+
+  card.classList.toggle('is-unassigned', empty);
+
+  if (empty && !note) {
+    note = document.createElement('p');
+    note.className = 'item-warn';
+    note.setAttribute('role', 'alert');
+    note.textContent = UNASSIGNED_NOTE;
+    card.appendChild(note);
+  } else if (!empty && note) {
+    note.remove();
+  }
 }
 
 
@@ -1138,7 +1164,13 @@ function renderItems() {
 
   const assemble = assembleNextRender && !Shell.reduceMotion();
 
+  // Purchased products are numbered; tax and tip are not.
+  let productNo = 0;
+
   el.innerHTML = items.map((it, index) => {
+    const isProduct = it.kind !== 'tax' && it.kind !== 'tip';
+    const number = isProduct ? ++productNo : 0;
+    const unassigned = it.kind !== 'tax' && !it.who.length;
     const allOn =
       it.who.length === people.length;
 
@@ -1215,6 +1247,7 @@ function renderItems() {
     const classes = ['item'];
 
     if (it.splitChild) classes.push('is-split');
+    if (unassigned) classes.push('is-unassigned');
     if (assemble) classes.push('assemble');
     else if (freshItemIds.has(it.id) && !Shell.reduceMotion()) classes.push('is-fresh');
 
@@ -1224,7 +1257,8 @@ function renderItems() {
         data-id="${it.id}"
         style="--strip:${stripGradient(it)};--n:${Math.min(index, 20)}"
       >
-        <div class="item-top">
+        <div class="item-top${number ? ' item-top--num' : ''}">
+          ${number ? `<span class="item-no" aria-hidden="true">${number}</span>` : ''}
           <input
             class="iname"
             data-id="${it.id}"
@@ -1258,6 +1292,7 @@ function renderItems() {
 
         ${meta}
         ${assignment}
+        ${unassigned ? `<p class="item-warn" role="alert">${UNASSIGNED_NOTE}</p>` : ''}
       </div>
     `;
   }).join('');

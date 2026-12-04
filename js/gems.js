@@ -48,8 +48,14 @@ const Gem = (() => {
     return (dx / l) * LIGHT[0] + (dy / l) * LIGHT[1];
   }
 
+  // Facet data is kept too, so other renderers (the PDF report)
+  // can draw exactly the same cut.
+  const FACET_DATA = [];
+
   // Positive values lighten a facet, negative values darken it.
   function facet(poly, value) {
+    FACET_DATA.push({ poly, value });
+
     const opacity = Math.min(0.5, Math.abs(value) * 0.62);
 
     if (opacity < 0.02) {
@@ -194,6 +200,17 @@ const Gem = (() => {
   }
 
 
-  return { html, hydrate, injectDefs, setOn, pulse };
+  // The stone's geometry in its 100 x 130 box, for static
+  // renderers. Facet values: positive lightens, negative darkens.
+  const GEOMETRY = Object.freeze({
+    width: 100,
+    height: 130,
+    outer: OUTER,
+    table: TABLE,
+    culet: CULET,
+    facets: FACET_DATA
+  });
+
+  return { html, hydrate, injectDefs, setOn, pulse, GEOMETRY };
 
 })();

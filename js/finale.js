@@ -1,190 +1,157 @@
 
 // ============================================================
-// SPLITFINITY — FINALE RELIC
-// An original golden relic holding all six stones, at the very
-// end of the page.
+// SPLITFINITY — FINALE GAUNTLET
+// The supplied Infinity Gauntlet at the end of the page, in two
+// illumination states (assets/artwork/web/gauntlet-*.webp, both
+// normalised with one shared crop, scale and canvas).
 //
-//   • When it scrolls into view the stones light one by one and
-//     energy runs between them (once; it then stays lit).
-//   • The centre infinity mark only ignites, and the energy only
-//     keeps circulating, while the bill is actually verified as
-//     balanced (html[data-balance="balanced"], set by app.js).
-//     An unbalanced bill never looks "complete" here.
-//   • Ambient motion is CSS only and pauses off-screen.
+//   • Dormant unless the existing balance check says the bill
+//     balances: html[data-balance] is "balanced" (receipt
+//     verified) or "manual" (allocations balance, no receipt
+//     total). Nothing is calculated here.
+//   • Every layer sits in the same box at the same size, so the
+//     states only ever cross-fade; nothing moves.
+//   • Lighting: six copies of the lit image, each masked to one
+//     stone, fade in one after another (blue, purple, red,
+//     orange, green, then the yellow stone last), then the
+//     whole lit image settles in with one golden pulse.
+//   • The sequence plays once per balanced period, when the
+//     gauntlet is in view. A change that breaks the balance
+//     cancels anything pending and fades every stone out.
+//   • Reduced motion: the correct end state, without animation.
 // ============================================================
 
 'use strict';
 
 const Finale = (() => {
 
-  const C = 150;
-  const R = 70;
+  const LIT_STATES = new Set(['balanced', 'manual']);
 
-  // Same order and colours as the Balance Protocol's six slots.
-  const STONES = ['#499BFF', '#FFD84B', '#FF5151', '#B76AFF', '#41E58A', '#FF963D'];
+  // Stone centres and mask radii as fractions of the canvas,
+  // measured by diffing the two supplied images.
+  const STONES = [
+    { name: 'space',   x: 0.5005, y: 0.2486, r: 0.05 },   // blue
+    { name: 'power',   x: 0.5780, y: 0.2689, r: 0.05 },   // purple
+    { name: 'reality', x: 0.4146, y: 0.2539, r: 0.05 },   // red
+    { name: 'soul',    x: 0.3454, y: 0.2840, r: 0.05 },   // orange
+    { name: 'time',    x: 0.6887, y: 0.3961, r: 0.05 },   // green
+    { name: 'mind',    x: 0.4583, y: 0.3916, r: 0.085 }   // yellow
+  ];
 
-  const f = v => +v.toFixed(1);
+  const MIND = STONES[STONES.length - 1];
 
-  const at = (i, r) => {
-    const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
-    return [C + Math.cos(a) * r, C + Math.sin(a) * r];
-  };
+  const pct = v => `${(v * 100).toFixed(2)}%`;
 
+  const layer = (cls, file, style = '') =>
+    `<img class="gx-img ${cls}" src="${Artifacts.src(file)}" alt="" width="768" height="768" draggable="false" decoding="async" fetchpriority="low"${style ? ` style="${style}"` : ''}>`;
 
-  // Eight-sided faceted stone in its gold setting.
-  function stone(i, color) {
-    const [x, y] = at(i, R);
-    const outer = [];
-    const table = [];
-
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-      outer.push([x + Math.cos(a) * 11, y + Math.sin(a) * 13]);
-      table.push([x + Math.cos(a) * 5.2, y + Math.sin(a) * 6.2]);
-    }
-
-    const pts = list => list.map(([px, py]) => `${f(px)},${f(py)}`).join(' ');
-
-    let facets = '';
-    for (let k = 0; k < 8; k++) {
-      const j = (k + 1) % 8;
-      const shade = Math.cos((k / 8) * Math.PI * 2 + 2.4);
-      facets += `<polygon points="${pts([outer[k], outer[j], table[j], table[k]])}" fill="${shade > 0 ? '#fff' : '#000'}" fill-opacity="${f(Math.abs(shade) * 0.3)}"/>`;
-    }
-
+  function markup() {
     return `
-      <g class="rl-stone" style="--i:${i};--c:${color}">
-        <circle class="rl-stone-glow" cx="${f(x)}" cy="${f(y)}" r="26" fill="url(#rlGlow${i})"/>
-        <circle cx="${f(x)}" cy="${f(y)}" r="18" fill="url(#rlGold)" stroke="#3a2606" stroke-width="1.2"/>
-        <circle cx="${f(x)}" cy="${f(y)}" r="15" fill="#140c02"/>
-        <polygon class="rl-gem" points="${pts(outer)}" fill="url(#rlGem${i})" stroke="#000" stroke-opacity=".5" stroke-width=".8"/>
-        ${facets}
-        <polygon points="${pts(table)}" fill="#ffffff" fill-opacity=".22"/>
-        <ellipse cx="${f(x - 3.5)}" cy="${f(y - 5)}" rx="3" ry="1.8" fill="#fff" opacity=".85" transform="rotate(-30 ${f(x - 3.5)} ${f(y - 5)})"/>
-      </g>`;
+      <span class="gx-aura"></span>
+      ${layer('gx-base', 'gauntlet-no-shine')}
+      ${STONES.map((s, i) => layer('gx-stone', 'gauntlet-shine',
+        `--x:${pct(s.x)};--y:${pct(s.y)};--r:${pct(s.r)};--i:${i}`)).join('')}
+      ${layer('gx-full', 'gauntlet-shine')}
+      <span class="gx-pulse" style="--x:${pct(MIND.x)};--y:${pct(MIND.y)}"></span>
+    `;
   }
 
 
-  function art() {
-    let rays = '';
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      const long = k % 2 === 0;
-      const r2 = long ? 138 : 128;
-      const w = long ? 0.06 : 0.04;
-      rays += `<path d="M${f(C + Math.cos(a - w) * 114)} ${f(C + Math.sin(a - w) * 114)} L${f(C + Math.cos(a) * r2)} ${f(C + Math.sin(a) * r2)} L${f(C + Math.cos(a + w) * 114)} ${f(C + Math.sin(a + w) * 114)} Z"/>`;
+  let root = null;
+  let ready = false;     // both states decoded
+  let visible = false;   // mostly in view
+  let lit = false;       // .is-lit applied
+
+  const reduceMotion = () =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const wantsLight = () =>
+    LIT_STATES.has(document.documentElement.dataset.balance);
+
+
+  function sync() {
+    if (!root) return;
+
+    if (!wantsLight()) {
+      if (lit) {
+        // Dropping the class cancels any stone still waiting on
+        // its delay; lit stones fade straight back out.
+        root.classList.remove('is-lit');
+        lit = false;
+      }
+      root.dataset.state = 'dormant';
+      return;
     }
 
-    let ticks = '';
-    for (let k = 0; k < 48; k++) {
-      const a = (k / 48) * Math.PI * 2;
-      ticks += `<path d="M${f(C + Math.cos(a) * 103)} ${f(C + Math.sin(a) * 103)} L${f(C + Math.cos(a) * (k % 4 ? 107 : 110))} ${f(C + Math.sin(a) * (k % 4 ? 107 : 110))}"/>`;
+    if (lit || !ready) return;
+
+    if (visible || reduceMotion()) {
+      root.classList.add('is-lit');
+      lit = true;
+      root.dataset.state = 'lit';
+    } else {
+      // Balanced, but the gauntlet is not on screen yet: the
+      // sequence waits until it is.
+      root.dataset.state = 'pending';
     }
-
-    // Energy conduits between neighbouring stones.
-    let conduits = '';
-    for (let i = 0; i < 6; i++) {
-      const [x1, y1] = at(i, R);
-      const [x2, y2] = at((i + 1) % 6, R);
-      const [mx, my] = at(i + 0.5, R * 0.8);
-      conduits += `<path class="rl-conduit" style="--i:${i};--c:${STONES[i]}" d="M${f(x1)} ${f(y1)} Q${f(mx)} ${f(my)} ${f(x2)} ${f(y2)}" pathLength="100"/>`;
-    }
-
-    const gemGrads = STONES.map((c, i) => `
-      <radialGradient id="rlGem${i}" cx="40%" cy="35%" r="70%">
-        <stop offset="0" stop-color="#ffffff"/>
-        <stop offset=".3" stop-color="${c}"/>
-        <stop offset="1" stop-color="#000" stop-opacity=".85"/>
-      </radialGradient>
-      <radialGradient id="rlGlow${i}">
-        <stop offset="0" stop-color="${c}" stop-opacity=".75"/>
-        <stop offset="1" stop-color="${c}" stop-opacity="0"/>
-      </radialGradient>`).join('');
-
-    return `
-      <svg class="relic" viewBox="0 0 300 300" focusable="false">
-        <defs>
-          <linearGradient id="rlGold" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#fff3c4"/>
-            <stop offset=".28" stop-color="#f0c862"/>
-            <stop offset=".58" stop-color="#b17b23"/>
-            <stop offset=".82" stop-color="#6a470f"/>
-            <stop offset="1" stop-color="#c99a3e"/>
-          </linearGradient>
-          <radialGradient id="rlPlate" cx="42%" cy="36%" r="72%">
-            <stop offset="0" stop-color="#6b4a14"/>
-            <stop offset=".55" stop-color="#2e1e06"/>
-            <stop offset="1" stop-color="#120b02"/>
-          </radialGradient>
-          <radialGradient id="rlAura">
-            <stop offset="0" stop-color="#ffd98a" stop-opacity=".5"/>
-            <stop offset=".55" stop-color="#b76aff" stop-opacity=".14"/>
-            <stop offset="1" stop-color="#b76aff" stop-opacity="0"/>
-          </radialGradient>
-          <linearGradient id="rlSheen" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#fff" stop-opacity="0"/>
-            <stop offset=".46" stop-color="#fff" stop-opacity="0"/>
-            <stop offset=".5" stop-color="#fff" stop-opacity=".35"/>
-            <stop offset=".54" stop-color="#fff" stop-opacity="0"/>
-            <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-          </linearGradient>
-          <clipPath id="rlClip"><circle cx="${C}" cy="${C}" r="112"/></clipPath>
-          ${gemGrads}
-        </defs>
-
-        <circle class="rl-aura" cx="${C}" cy="${C}" r="150" fill="url(#rlAura)"/>
-        <g class="rl-rays" fill="url(#rlGold)" stroke="#3a2606" stroke-width=".6">${rays}</g>
-
-        <circle cx="${C + 4}" cy="${C + 6}" r="114" fill="#000" opacity=".5"/>
-        <circle cx="${C}" cy="${C}" r="114" fill="url(#rlGold)" stroke="#2c1a02" stroke-width="1.6"/>
-        <g stroke="#4a300a" stroke-width="1.2" opacity=".75">${ticks}</g>
-        <circle cx="${C}" cy="${C}" r="100" fill="url(#rlPlate)" stroke="#2c1a02" stroke-width="1.4"/>
-        <circle cx="${C}" cy="${C}" r="96" fill="none" stroke="#f6dc94" stroke-width=".8" opacity=".45"/>
-        <circle cx="${C}" cy="${C}" r="44" fill="none" stroke="#c99a3e" stroke-width="1" opacity=".55"/>
-        <circle cx="${C}" cy="${C}" r="40" fill="none" stroke="#c99a3e" stroke-width=".6" stroke-dasharray="2 4" opacity=".55"/>
-
-        <g class="rl-conduits" fill="none" stroke-linecap="round">${conduits}</g>
-
-        <g class="rl-core">
-          <circle class="rl-core-glow" cx="${C}" cy="${C}" r="34" fill="url(#rlAura)"/>
-          <path class="rl-infinity" d="M150 150c-6-8.1-12-12-18-12a12 12 0 0 0 0 24c6 0 12-3.9 18-12zm0 0c6 8.1 12 12 18 12a12 12 0 0 0 0-24c-6 0-12 3.9-18 12z"
-            fill="none" stroke="url(#rlGold)" stroke-width="3.6" stroke-linecap="round"/>
-        </g>
-
-        ${STONES.map((c, i) => stone(i, c)).join('')}
-
-        <g clip-path="url(#rlClip)">
-          <rect class="rl-sheen" x="-150" y="0" width="600" height="300" fill="url(#rlSheen)" transform="rotate(-30 150 150)"/>
-        </g>
-      </svg>`;
   }
 
 
   function init() {
-    const root = document.getElementById('finaleArt');
+    root = document.getElementById('finaleArt');
 
-    if (!root) return;
+    if (!root || typeof Artifacts === 'undefined') return;
 
-    root.innerHTML = art();
+    root.innerHTML = markup();
+    root.dataset.state = 'dormant';
 
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Both states are loaded and decoded before the first
+    // change, so the cross-fade never flickers.
+    const images = [...root.querySelectorAll('.gx-base, .gx-full')];
 
-    // Wake once, the first time the relic is mostly in view.
-    if (reduce || !('IntersectionObserver' in window)) {
-      root.classList.add('is-awake');
-      return;
+    const loaded = image => new Promise((ok, fail) => {
+      const done = () => {
+        // decode() can reject on some browsers for an image that
+        // did load; a loaded image is good enough.
+        const decoded = image.decode ? image.decode().catch(() => {}) : Promise.resolve();
+        decoded.then(() => (image.naturalWidth ? ok() : fail()));
+      };
+
+      if (image.complete) {
+        done();
+      } else {
+        image.addEventListener('load', done, { once: true });
+        image.addEventListener('error', fail, { once: true });
+      }
+    });
+
+    Promise.all(images.map(loaded)).then(() => {
+      ready = true;
+      sync();
+    }, () => {
+      // Artwork not available (kept out of the repository).
+      root.classList.add('is-missing');
+    });
+
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          visible = entry.isIntersecting && entry.intersectionRatio >= 0.35;
+        });
+        sync();
+      }, { threshold: [0, 0.35, 0.7] }).observe(root);
+    } else {
+      visible = true;
     }
 
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.4) {
-          root.classList.add('is-awake');
-          io.disconnect();
-        }
-      });
-    }, { threshold: [0, 0.4, 0.8] });
+    // app.js publishes every balance result on <html>. The same
+    // value written again (any re-render) changes nothing here.
+    new MutationObserver(sync).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-balance']
+    });
 
-    io.observe(root);
+    sync();
   }
 
 
