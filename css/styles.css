@@ -912,3 +912,248 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:15
   }
 
 }
+
+
+/* ============================================================
+   SPLITFINITY — PDF EXPORT & SHARING
+   ============================================================ */
+
+.pdf-export-panel {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.pdf-export-heading {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #c9a55c;
+  margin-bottom: 18px;
+}
+
+.pdf-export-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-mid);
+  margin-bottom: 8px;
+}
+
+.pdf-report-select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+
+  background: #202331;
+  color: var(--text);
+
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+.pdf-report-select:focus {
+  outline: 1px solid #c9a55c;
+}
+
+.pdf-report-description {
+  margin-top: 8px;
+  margin-bottom: 16px;
+
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-mid);
+}
+
+
+/* Custom report options */
+
+.pdf-custom-options {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+
+  padding: 15px;
+  margin-bottom: 18px;
+
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.pdf-custom-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pdf-custom-options input {
+  width: 17px;
+  height: 17px;
+  accent-color: #c9a55c;
+}
+
+
+/* Export buttons */
+
+.pdf-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pdf-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  min-height: 108px;
+  padding: 16px 10px;
+
+  border: 1px solid;
+  border-radius: 14px;
+
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+
+  cursor: pointer;
+
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.pdf-action-icon {
+  font-size: 25px;
+  line-height: 1;
+}
+
+.pdf-action-btn small {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-mid);
+}
+
+.pdf-download-btn {
+  color: #dfc58b;
+  background: rgba(201, 165, 92, 0.07);
+  border-color: rgba(201, 165, 92, 0.35);
+}
+
+.pdf-download-btn:hover:not(:disabled) {
+  background: rgba(201, 165, 92, 0.14);
+  box-shadow: 0 0 18px rgba(201, 165, 92, 0.12);
+  transform: translateY(-2px);
+}
+
+.pdf-share-btn {
+  color: #25d366;
+  background: rgba(37, 211, 102, 0.07);
+  border-color: rgba(37, 211, 102, 0.30);
+}
+
+.pdf-share-btn:hover:not(:disabled) {
+  background: rgba(37, 211, 102, 0.13);
+  box-shadow: 0 0 18px rgba(37, 211, 102, 0.12);
+  transform: translateY(-2px);
+}
+
+
+/* Splitwise button */
+
+.pdf-splitwise-btn {
+  width: 100%;
+
+  margin-top: 12px;
+  padding: 13px;
+
+  border: 1px solid var(--border);
+  border-radius: 11px;
+
+  background: transparent;
+  color: #49c580;
+
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.pdf-splitwise-btn:hover:not(:disabled) {
+  background: rgba(73, 197, 128, 0.08);
+  border-color: rgba(73, 197, 128, 0.35);
+}
+
+
+/* Disabled export state */
+
+.pdf-action-btn:disabled,
+.pdf-splitwise-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.pdf-export-warning {
+  padding: 12px;
+  margin-bottom: 14px;
+
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 10px;
+
+  background: rgba(248, 113, 113, 0.05);
+  color: #f87171;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+
+/* Accessibility */
+
+.pdf-action-btn:focus-visible,
+.pdf-splitwise-btn:focus-visible {
+  outline: 2px solid #c9a55c;
+  outline-offset: 3px;
+}
+
+
+/* Mobile layout */
+
+@media (max-width: 480px) {
+
+  .pdf-action-btn {
+    min-height: 95px;
+    font-size: 12px;
+  }
+
+  .pdf-action-btn small {
+    font-size: 9px;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .pdf-action-btn {
+    transition: none;
+  }
+
+}

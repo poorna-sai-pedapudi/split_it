@@ -1584,17 +1584,7 @@ function renderSummary() {
       </div>
 
 
-      ${items.length && people.length ? `
-
-        <div class="export-row">
-
-          <span class="export-coming-soon">
-            PDF export and sharing — Coming next
-          </span>
-
-        </div>
-
-      ` : ''}
+      ${renderExportControls(result)}
 
     </div>
   `;

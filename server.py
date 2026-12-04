@@ -200,6 +200,14 @@ class Handler(BaseHTTPRequestHandler):
                 "application/javascript; charset=utf-8"
             )
 
+        elif self.path == "/js/export.js":
+            self.send_file(
+                "js/export.js",
+                "application/javascript; charset=utf-8"
+            )
+
+
+        
         elif self.path == "/health":
             self.send_json(200, {
                 "ok": True,
