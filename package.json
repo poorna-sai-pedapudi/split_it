@@ -1,0 +1,21 @@
+{
+  "name": "splitfinity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Splitfinity receipt splitter: Cloudflare Worker + static PWA",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:art": "node scripts/build.mjs --with-artwork",
+    "vendor": "node scripts/vendor.mjs",
+    "dev": "npm run build && wrangler dev",
+    "dev:art": "npm run build:art && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:art": "npm run build:art && wrangler deploy",
+    "tail": "wrangler tail",
+    "test": "node tests/calculations.test.js && node --test tests/worker.test.mjs"
+  },
+  "devDependencies": {
+    "jspdf": "^4.2.1",
+    "wrangler": "^4.171.0"
+  }
+}
