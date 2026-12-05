@@ -18,6 +18,9 @@ let people = [
   { name: 'Nitheesh', color: '#499BFF' }
 ];
 
+// The starting squad, kept so The Snap can restore it exactly.
+const DEFAULT_PEOPLE = people.map(p => ({ ...p }));
+
 let items = [];
 let nextId = 0;
 
@@ -58,6 +61,11 @@ let scanning = false;
 
 let lastBalanceStatus = 'idle';
 let pendingIgnition = false;
+
+// Incremented by The Snap. Anything asynchronous that started
+// for an earlier expense (a scan, a departing participant)
+// checks it and never writes into the new, empty one.
+let expenseEpoch = 0;
 
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -401,7 +409,9 @@ async function addFiles(files) {
         b64: dataUrl.split(',')[1],
         type,
         dataUrl,
-        size: f.size || 0
+        size: f.size || 0,
+        // Original kept for js/receipt-image.js (never modified).
+        file: f
       });
     }
 
@@ -435,6 +445,8 @@ function renderUploads() {
 
   byId('scanBtn').disabled = !has || scanning;
   byId('clearBtn').disabled = !has || scanning;
+
+  TheSnap.sync();
   byId('dropZone').setAttribute('aria-busy', scanning ? 'true' : 'false');
 
   byId('queueMeta').textContent =
@@ -485,6 +497,9 @@ function renderUploads() {
 
 // ── Receipt scanning ───────────────────────────────────────────
 
+const SCAN_OFFLINE =
+  'No internet connection. AI scanning needs a connection, but you can still add items manually below.';
+
 const SCAN_PHASES = [
   'Reading the receipt…',
   'Detecting items and prices…',
@@ -503,6 +518,8 @@ async function scanReceipt() {
 
   scanning = true;
   renderUploads();
+
+  const epoch = expenseEpoch;
 
   const btn = byId('scanBtn');
   const label = btn.querySelector('.btn-scan-label');
@@ -524,7 +541,11 @@ async function scanReceipt() {
 
   clearInterval(scanTicker);
 
+  // While photos are being prepared the status stays on that.
+  let preparing = false;
+
   scanTicker = setInterval(() => {
+    if (preparing) return;
     phase = Math.min(phase + 1, SCAN_PHASES.length - 1);
     const progress = st.querySelector('.scan-progress');
     if (progress) progress.textContent = SCAN_PHASES[phase];
@@ -534,6 +555,20 @@ async function scanReceipt() {
     let endpoint;
     let payload;
 
+    // Large photos are sent as smaller copies (js/receipt-image.js);
+    // small photos and PDFs go exactly as uploaded.
+    const send = await ReceiptImage.prepare(uploads, () => {
+      preparing = true;
+      const progress = st.querySelector('.scan-progress');
+      if (progress) progress.textContent = 'Preparing photos…';
+    });
+
+    if (preparing) {
+      preparing = false;
+      const progress = st.querySelector('.scan-progress');
+      if (progress) progress.textContent = SCAN_PHASES[phase];
+    }
+
     if (
       uploadMode === 'images' &&
       uploads.length > 1
@@ -541,7 +576,7 @@ async function scanReceipt() {
       endpoint = '/parse_multi';
 
       payload = {
-        images: uploads.map(u => ({
+        images: send.map(u => ({
           image_b64: u.b64,
           media_type: u.type
         }))
@@ -551,22 +586,41 @@ async function scanReceipt() {
       endpoint = '/parse';
 
       payload = {
-        image_b64: uploads[0].b64,
-        media_type: uploads[0].type
+        image_b64: send[0].b64,
+        media_type: send[0].type
       };
     }
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
+    // AI scanning needs the internet; manual splitting does not.
+    if (navigator.onLine === false) {
+      throw new Error(SCAN_OFFLINE);
+    }
 
-      headers: {
-        'Content-Type': 'application/json'
-      },
+    let res;
 
-      body: JSON.stringify(payload)
-    });
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+
+        headers: {
+          'Content-Type': 'application/json'
+        },
+
+        body: JSON.stringify(payload)
+      });
+    } catch (networkError) {
+      throw new Error(SCAN_OFFLINE);
+    }
 
     const json = await res.json().catch(() => ({}));
+
+    // The expense was cleared while this scan was running.
+    if (epoch !== expenseEpoch) return;
+
+    if (res.status === 401 && IS_WORKER_BUILD) {
+      // Signed out or session ended: offer the sign-in page.
+      sessionEndedNotice();
+    }
 
     if (!res.ok) {
       throw new Error(
@@ -663,6 +717,8 @@ async function scanReceipt() {
     );
 
   } catch (e) {
+    if (epoch !== expenseEpoch) return;
+
     st.textContent = `✕ ${e.message}`;
     st.className = 'scan-st err';
 
@@ -812,7 +868,11 @@ function removePerson(i) {
     `.squad-member[data-person-index="${i}"]`
   );
 
+  const epoch = expenseEpoch;
+
   Shell.snap(el, () => {
+    if (epoch !== expenseEpoch) return;
+
     const index = people.findIndex(
       p => p.name === person.name
     );
@@ -2606,6 +2666,8 @@ function renderSummary(preserveTaxInputs = false) {
 
   bifrost.innerHTML = renderExportControls(result);
 
+  TheSnap.sync();
+
   if (
     !people.length &&
     !items.length &&
@@ -2706,6 +2768,178 @@ function renderSummary(preserveTaxInputs = false) {
 
 
 // ── Application initialization ─────────────────────────────────
+
+// ── The Snap: clearing the current expense ─────────────────────
+// js/the-snap.js asks twice and plays the disintegration; the
+// state itself is reset here, where it lives. Nothing outside the
+// expense is touched: sign-in, the offline copy, the service
+// worker and settings all stay as they are.
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// True when clearing would change anything, including a partly
+// entered expense (a store name, a changed squad, a photo).
+function hasExpenseData() {
+  const squadChanged =
+    people.length !== DEFAULT_PEOPLE.length ||
+    people.some((p, i) => p.name !== DEFAULT_PEOPLE[i].name || p.color !== DEFAULT_PEOPLE[i].color);
+
+  return Boolean(
+    uploads.length ||
+    items.length ||
+    storeInfo.store.trim() ||
+    storeInfo.total || storeInfo.tax || storeInfo.tip || storeInfo.discount ||
+    squadChanged ||
+    (purchaseDate && purchaseDate !== todayIso()) ||
+    byId('purchaseDateError').textContent
+  );
+}
+
+// Back to exactly the state of a fresh launch. Safe to call more
+// than once; works offline (nothing is fetched).
+function resetExpense() {
+  expenseEpoch++;
+
+  clearInterval(scanTicker);
+  scanTicker = 0;
+
+  // Receipt photos, their prepared copies and the file pickers.
+  uploads = [];
+  uploadMode = 'none';
+  ['fileInput', 'cameraInput'].forEach(id => { byId(id).value = ''; });
+
+  // Receipt, products, assignments and tax allocations (the tax
+  // mode and custom shares live on the tax items themselves).
+  items = [];
+  nextId = 0;
+  storeInfo = { store: '', tax: 0, discount: 0, tip: 0, total: 0 };
+  manualStoreName = false;
+
+  // The starting squad, with its own colours.
+  people = DEFAULT_PEOPLE.map(p => ({ ...p }));
+
+  // Interface state belonging to the old expense.
+  justAddedPerson = null;
+  freshItemIds = new Set();
+  assembleNextRender = false;
+  pendingIgnition = false;
+  expandedSummarySections.clear();
+  clearTimeout(igniteBalance.timer);
+  byId('balanceProtocol').classList.remove('bp--igniting', 'bp--shake');
+
+  resetExportPreferences();
+
+  // Typed but not yet added values, and scan messages.
+  ['storeNameInput', 'personInput', 'newItemName', 'newItemPrice'].forEach(id => {
+    const el = byId(id);
+    if (el) el.value = '';
+  });
+
+  const st = byId('scanSt');
+  st.textContent = '';
+  st.className = 'scan-st';
+  byId('dropZone').classList.remove('scan-done', 'scan-fail', 'is-scanning');
+
+  // Today's date, then the same renders as a fresh launch.
+  initializePurchaseDetails();
+  renderUploads();
+  renderStoreStrip();
+  renderPeople();
+  renderItems();
+  renderSummary();
+}
+
+
+// ── Cloudflare deployment (offline app and sign-out) ───────────
+// Only the Worker build (scripts/build.mjs) carries this marker;
+// with the local Python server none of this runs.
+
+const IS_WORKER_BUILD = Boolean(
+  document.querySelector('meta[name="splitfinity-deploy"][content="worker"]')
+);
+
+function sessionEndedNotice() {
+  setTimeout(() => {
+    const st = byId('scanSt');
+    if (!st) return;
+    st.innerHTML = '✕ Your session has ended. <a href="/login">Sign in again</a> to scan receipts.';
+  }, 0);
+}
+
+// The installed app opens from its offline copy, so page loads
+// rarely reach the server. Once the page is up and online, this
+// confirms the session (the server also renews the cookie). If it
+// has ended, or the password was changed, the offline copy is
+// deleted so the next launch asks for the password; the current
+// bill stays on screen. Offline or on errors nothing changes.
+async function checkSession() {
+  if (navigator.onLine === false) return;
+
+  let state;
+  try {
+    const res = await fetch('/auth/session', { cache: 'no-store', credentials: 'same-origin' });
+    if (!res.ok) return;
+    state = await res.json();
+  } catch (e) {
+    return;
+  }
+  if (!state || state.authenticated !== false) return;
+
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('splitfinity-') && k !== 'splitfinity-fonts').map(k => caches.delete(k)));
+  } catch (e) { /* nothing cached */ }
+
+  toast('Your session has ended. Sign in again to keep using Splitfinity.', 'err');
+}
+
+async function signOut() {
+  const btn = byId('signOutBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin'
+    });
+
+    if (!res.ok) throw new Error('logout failed');
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast('Connect to the internet to sign out.', 'err');
+    return;
+  }
+
+  // The response's Clear-Site-Data does this too; repeated here
+  // for browsers that ignore it.
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(regs.map(r => r.unregister()));
+  } catch (e) { /* nothing cached */ }
+
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('splitfinity-')).map(k => caches.delete(k)));
+  } catch (e) { /* nothing cached */ }
+
+  window.location.replace('/login?e=out');
+}
+
+if (IS_WORKER_BUILD) {
+  const signOutBtn = byId('signOutBtn');
+  if (signOutBtn) signOutBtn.hidden = false;
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      checkSession();
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
+}
 
 Gem.injectDefs();
 Gem.hydrate();

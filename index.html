@@ -25,8 +25,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700;800&family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="/css/styles.css?v=20261204-nav1"/>
-<link rel="preload" as="image" href="/assets/artwork/web/avengers-a.webp?v=20261204-nav1" type="image/webp" fetchpriority="high"/>
+<link rel="stylesheet" href="/css/styles.css?v=20261205-snap1"/>
+<link rel="preload" as="image" href="/assets/artwork/web/avengers-a.webp?v=20261204-art1" type="image/webp" fetchpriority="high"/>
 </head>
 <body>
 
@@ -348,6 +348,14 @@
       <footer class="finale" id="finale">
         <div class="finale-art" id="finaleArt" aria-hidden="true" data-pause-offscreen></div>
         <p class="finale-tagline">Perfectly balanced, as all bills should be.</p>
+        <div class="snap-zone">
+          <p class="snap-intro">Every journey must come to an end.</p>
+          <button type="button" class="snap-btn" id="snapBtn" onclick="TheSnap.open()" disabled aria-describedby="snapBtnSub">
+            <span class="snap-btn-title">The Snap</span>
+            <span class="snap-btn-sub" id="snapBtnSub">Clear current expense</span>
+          </button>
+        </div>
+        <button type="button" class="signout-link" id="signOutBtn" onclick="signOut()" hidden>Sign out</button>
       </footer>
     </section>
 
@@ -362,19 +370,21 @@
 
 
 <!-- PDF library -->
-<script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
+<script src="/js/vendor/jspdf.umd.min.js?v=4.2.1"></script>
 
 <!-- Splitfinity modules -->
-<script src="/js/calculations.js?v=20261204-nav1"></script>
-<script src="/js/gems.js?v=20261204-nav1"></script>
-<script src="/js/cosmos.js?v=20261204-nav1"></script>
-<script src="/js/shell.js?v=20261204-nav1"></script>
-<script src="/js/artifacts.js?v=20261204-nav1"></script>
-<script src="/js/scenes.js?v=20261204-nav1"></script>
-<script src="/js/finale.js?v=20261204-nav1"></script>
-<script src="/js/pdf-report.js?v=20261204-nav1"></script>
-<script src="/js/export.js?v=20261204-nav1"></script>
-<script src="/js/app.js?v=20261204-nav1"></script>
+<script src="/js/calculations.js?v=20261205-snap1"></script>
+<script src="/js/gems.js?v=20261205-snap1"></script>
+<script src="/js/cosmos.js?v=20261205-snap1"></script>
+<script src="/js/shell.js?v=20261205-snap1"></script>
+<script src="/js/artifacts.js?v=20261205-snap1"></script>
+<script src="/js/scenes.js?v=20261205-snap1"></script>
+<script src="/js/finale.js?v=20261205-snap1"></script>
+<script src="/js/pdf-report.js?v=20261205-snap1"></script>
+<script src="/js/export.js?v=20261205-snap1"></script>
+<script src="/js/receipt-image.js?v=20261205-snap1"></script>
+<script src="/js/the-snap.js?v=20261205-snap1"></script>
+<script src="/js/app.js?v=20261205-snap1"></script>
 
 </body>
 </html>
