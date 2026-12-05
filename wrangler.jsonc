@@ -1,0 +1,45 @@
+// Splitfinity on Cloudflare Workers (Free plan).
+// Secrets are NOT in this file. Set them with:
+//   npx wrangler secret put APP_PASSWORD
+//   npx wrangler secret put SESSION_SECRET
+//   npx wrangler secret put GEMINI_API_KEY
+// Local development reads them from .dev.vars (never committed).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "splitfinity",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Served at https://splitfinity.<your-subdomain>.workers.dev
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "assets": {
+    // Built by `npm run build` from an allowlist; never the repo root.
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // Every request reaches the Worker first, so app files and
+    // artwork are only served after sign-in.
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+
+  "vars": {
+    // Any Gemini model with image + PDF input on your key's tier.
+    "GEMINI_MODEL": "gemini-3-flash-preview",
+    "SESSION_DAYS": "30"
+  },
+
+  // Login and scan throttling. If your account cannot use rate
+  // limit bindings, delete this block: the Worker falls back to
+  // a per-isolate limiter automatically.
+  "ratelimits": [
+    { "name": "LOGIN_LIMITER", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SCAN_LIMITER", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+  ],
+
+  // Persisted Workers Logs are billed separately from Workers
+  // (Observability pricing); keep them off to stay at $0 and
+  // use `npx wrangler tail` for live logs instead.
+  "observability": { "enabled": false }
+}

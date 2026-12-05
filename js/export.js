@@ -16,6 +16,13 @@ const exportPreferences = {
   balance: false
 };
 
+const DEFAULT_EXPORT_PREFERENCES = { ...exportPreferences };
+
+// The Snap: back to the Detailed Report and default options.
+function resetExportPreferences() {
+  Object.assign(exportPreferences, DEFAULT_EXPORT_PREFERENCES);
+}
+
 
 function setExportMode(mode) {
 
@@ -240,13 +247,16 @@ function exportExpensePDF() {
 
 // ── Share actual PDF file ─────────────────────────────────────
 
+// Returns what happened, for The Snap: 'shared' (the share sheet
+// closed after sharing; delivery is not guaranteed), 'downloaded'
+// (no share sheet here), 'cancelled', 'failed' or 'invalid'.
 async function shareExpensePDF() {
 
   try {
 
     const data = getExportData();
 
-    if (!data) return;
+    if (!data) return 'invalid';
 
     // Visual only and synchronous: the share sheet below still
     // opens inside the same tap, as iOS requires.
@@ -277,7 +287,7 @@ async function shareExpensePDF() {
         title: 'Splitfinity Expense Report'
       });
 
-      return;
+      return 'shared';
     }
 
     // Desktop or unsupported browser fallback.
@@ -289,12 +299,14 @@ async function shareExpensePDF() {
       'ok2'
     );
 
+    return 'downloaded';
+
   } catch (error) {
 
     // User cancelled the share menu.
 
     if (error.name === 'AbortError') {
-      return;
+      return 'cancelled';
     }
 
     console.error(error);
@@ -303,6 +315,8 @@ async function shareExpensePDF() {
       'Sharing failed. Use Export PDF instead.',
       'err'
     );
+
+    return 'failed';
 
   }
 
@@ -346,25 +360,10 @@ const REPORT_MODES = [
 const EXPORT_DOC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
 
-function renderExportControls(result) {
-
-  const heading = `
-    <header class="plate-head">
-      <h2 class="plate-title">Export &amp; Share</h2>
-    </header>
-    <div class="bifrost-arch" aria-hidden="true"></div>
-  `;
-
-  if (!items.length) {
-    return `
-      <section class="plate plate--bifrost">
-        ${heading}
-        <p class="empty-note">Add items and balance the bill to export a PDF.</p>
-      </section>
-    `;
-  }
-
-  const mode = exportPreferences.mode;
+// Every reason export is blocked, each with a jump to the section
+// that fixes it. Export needs all of them resolved. Also used by
+// The Snap to decide whether a report can be shared.
+function getExportBlockers(result) {
 
   const hasReceiptTotal =
     Number.isFinite(storeInfo.total) &&
@@ -376,8 +375,6 @@ function renderExportControls(result) {
       result.grandTotalCents
     ).isBalanced;
 
-  // Every reason export is blocked, each with a jump to the
-  // section that fixes it. Export needs all of them resolved.
   const blockers = [];
 
   if (!storeInfo.store.trim()) {
@@ -407,6 +404,32 @@ function renderExportControls(result) {
   if (!receiptBalanced) {
     blockers.push(['Items do not match the receipt total', 'balance', 'Review']);
   }
+
+  return blockers;
+}
+
+
+function renderExportControls(result) {
+
+  const heading = `
+    <header class="plate-head">
+      <h2 class="plate-title">Export &amp; Share</h2>
+    </header>
+    <div class="bifrost-arch" aria-hidden="true"></div>
+  `;
+
+  if (!items.length) {
+    return `
+      <section class="plate plate--bifrost">
+        ${heading}
+        <p class="empty-note">Add items and balance the bill to export a PDF.</p>
+      </section>
+    `;
+  }
+
+  const mode = exportPreferences.mode;
+
+  const blockers = getExportBlockers(result);
 
   const canExport = blockers.length === 0;
 
